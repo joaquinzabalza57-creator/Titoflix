@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Film, Loader2, LogOut, Play, Plus, RefreshCw, ShieldCheck, Trash2, Tv, Upload } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
-import { apiRequest, getAssetUrl, getBackendUrl, logout, MAX_UPLOAD_SIZE, getReporteVisualizacion, type ReporteVisualizacion } from "@/lib/api";
+import { apiRequest, getAssetUrl, getBackendUrl, logout, MAX_UPLOAD_SIZE, getReporteVisualizacion, getMediaJob, listMediaJobs, retryMediaJob, type ReporteVisualizacion, type MediaJob } from "@/lib/api";
 import type { AuthAccount, Contenido, Episodio, Genero, PlaybackResponse, Temporada, VideoVariant } from "@/lib/types";
 
 interface AdminDashboardProps {
@@ -57,6 +57,8 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
   const [contenidoFormMessage, setContenidoFormMessage] = useState<Message>(null);
   const [episodioFormMessage, setEpisodioFormMessage] = useState<Message>(null);
   const [message, setMessage] = useState<Message>(null);
+  const [mediaJobs, setMediaJobs] = useState<MediaJob[]>([]);
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
 
   // HU14: Reporte de visualizacion state
   const [reporteAnio, setReporteAnio] = useState(new Date().getFullYear());
@@ -115,6 +117,7 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
     } finally {
       setLoading(false);
     }
+    loadMediaJobs();
   };
 
   useEffect(() => {
@@ -214,6 +217,71 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
 
   const showOk = (text: string) => setMessage({ type: "ok", text });
 
+  async function loadMediaJobs() {
+    try {
+      const data = await listMediaJobs(20);
+      setMediaJobs(data);
+    } catch {
+      setMediaJobs([]);
+    }
+  }
+
+  // Pollea el estado de un job de transcodificacion hasta READY o FAILED.
+  const pollMediaJob = (
+    jobId: string,
+    onReady: () => void,
+    onFailed: (error: string) => void
+  ) => {
+    const maxPolls = 120;
+    let polls = 0;
+
+    const poll = async () => {
+      try {
+        const job = await getMediaJob(jobId);
+        if (job.status === "READY") {
+          onReady();
+          return;
+        }
+        if (job.status === "FAILED") {
+          onFailed(job.error || "El procesamiento del video fallo");
+          return;
+        }
+      } catch {
+        // Red inestable: se sigue intentando hasta el limite de polls.
+      }
+      polls += 1;
+      if (polls >= maxPolls) {
+        onFailed("El procesamiento esta tardando demasiado. Revisa el panel de procesamiento.");
+        return;
+      }
+      setTimeout(poll, 5000);
+    };
+
+    poll();
+  };
+
+  const handleRetryJob = async (jobId: string) => {
+    setRetryingJobId(jobId);
+    try {
+      await retryMediaJob(jobId);
+      showOk("Job reintentado. Se reencolo el procesamiento.");
+      loadMediaJobs();
+      pollMediaJob(
+        jobId,
+        () => {
+          showOk("Video procesado correctamente.");
+          loadBaseData();
+          loadMediaJobs();
+        },
+        (error) => setMessage({ type: "error", text: error })
+      );
+    } catch (error) {
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "No se pudo reintentar el job" });
+    } finally {
+      setRetryingJobId(null);
+    }
+  };
+
   // HU14: Load visualization report
   const loadReporte = async () => {
     setReporteLoading(true);
@@ -295,9 +363,27 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
       setContenidoTipo("pelicula");
       setContenidoVideoName("");
       setContenidoPortadaName("");
-      setContenidoFormMessage(created.processing_warning ? { type: "ok", text: created.processing_warning.message } : null);
-      showOk(created.processing_warning?.message || "Contenido creado");
       loadBaseData();
+      if (created.processing_job_id) {
+        setContenidoFormMessage({ type: "ok", text: "Contenido creado. El video se esta procesando en segundo plano." });
+        showOk("Contenido creado. El video se esta procesando en segundo plano.");
+        loadMediaJobs();
+        pollMediaJob(
+          created.processing_job_id,
+          () => {
+            setContenidoFormMessage({ type: "ok", text: "Video procesado correctamente." });
+            showOk("Video procesado correctamente.");
+            loadBaseData();
+            loadMediaJobs();
+          },
+          (error) => {
+            setContenidoFormMessage({ type: "error", text: error });
+          }
+        );
+      } else {
+        setContenidoFormMessage(null);
+        showOk("Contenido creado");
+      }
     } catch (error) {
       setContenidoFormMessage({ type: "error", text: error instanceof Error ? error.message : "No se pudo crear el contenido" });
     } finally {
@@ -371,8 +457,28 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
       const created = await apiRequest<Episodio>("/episodios", { method: "POST", body: form });
       formElement.reset();
       setEpisodioVideoName("");
-      setEpisodioFormMessage(created.processing_warning ? { type: "ok", text: created.processing_warning.message } : null);
-      showOk(created.processing_warning?.message || "Episodio creado");
+      if (created.processing_job_id) {
+        setEpisodioFormMessage({ type: "ok", text: "Episodio creado. El video se esta procesando en segundo plano." });
+        showOk("Episodio creado. El video se esta procesando en segundo plano.");
+        loadMediaJobs();
+        pollMediaJob(
+          created.processing_job_id,
+          () => {
+            setEpisodioFormMessage({ type: "ok", text: "Video procesado correctamente." });
+            showOk("Video procesado correctamente.");
+            if (temporadaId === selectedTemporadaId) {
+              apiRequest<Episodio[]>(`/temporadas/${temporadaId}/episodios`).then(setEpisodios).catch(() => setEpisodios([]));
+            }
+            loadMediaJobs();
+          },
+          (error) => {
+            setEpisodioFormMessage({ type: "error", text: error });
+          }
+        );
+      } else {
+        setEpisodioFormMessage(null);
+        showOk("Episodio creado");
+      }
       if (temporadaId === selectedTemporadaId) {
         const data = await apiRequest<Episodio[]>(`/temporadas/${temporadaId}/episodios`);
         setEpisodios(data);
@@ -497,8 +603,22 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
       });
       setUpdateContenidoVideoName("");
       setUpdateContenidoPortadaName("");
-      showOk(updated.processing_warning?.message || "Contenido actualizado");
       loadBaseData();
+      if (updated.processing_job_id) {
+        showOk("Contenido actualizado. El nuevo video se esta procesando en segundo plano.");
+        loadMediaJobs();
+        pollMediaJob(
+          updated.processing_job_id,
+          () => {
+            showOk("Video procesado correctamente.");
+            loadBaseData();
+            loadMediaJobs();
+          },
+          (error) => setMessage({ type: "error", text: error })
+        );
+      } else {
+        showOk("Contenido actualizado");
+      }
     } catch (error) {
       setMessage({ type: "error", text: error instanceof Error ? error.message : "No se pudo modificar el contenido" });
     }
@@ -538,7 +658,23 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
         body: form,
       });
       setUpdateEpisodioVideoName("");
-      showOk(updated.processing_warning?.message || "Episodio actualizado");
+      if (updated.processing_job_id) {
+        showOk("Episodio actualizado. El nuevo video se esta procesando en segundo plano.");
+        loadMediaJobs();
+        pollMediaJob(
+          updated.processing_job_id,
+          () => {
+            showOk("Video procesado correctamente.");
+            if (selectedTemporadaId) {
+              apiRequest<Episodio[]>(`/temporadas/${selectedTemporadaId}/episodios`).then(setEpisodios).catch(() => setEpisodios([]));
+            }
+            loadMediaJobs();
+          },
+          (error) => setMessage({ type: "error", text: error })
+        );
+      } else {
+        showOk("Episodio actualizado");
+      }
       if (selectedTemporadaId) {
         const data = await apiRequest<Episodio[]>(`/temporadas/${selectedTemporadaId}/episodios`);
         setEpisodios(data);
@@ -842,6 +978,76 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
           </AdminPanel>
         </section>
         )}
+
+        <section className="mt-4 rounded-lg border border-border bg-card p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">Procesamiento de media</h2>
+            <button type="button" onClick={loadMediaJobs} className="admin-button w-fit px-3 py-1.5 text-xs">
+              <RefreshCw size={14} />
+              Refrescar
+            </button>
+          </div>
+          {mediaJobs.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No hay trabajos de transcodificacion.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border text-xs uppercase text-muted-foreground">
+                    <th className="px-2 py-1">Tipo</th>
+                    <th className="px-2 py-1">Recurso</th>
+                    <th className="px-2 py-1">Estado</th>
+                    <th className="px-2 py-1">Progreso</th>
+                    <th className="px-2 py-1">Intentos</th>
+                    <th className="px-2 py-1">Error</th>
+                    <th className="px-2 py-1">Accion</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mediaJobs.map((job) => (
+                    <tr key={job.id} className="border-b border-border/50">
+                      <td className="px-2 py-1 capitalize">{job.media_type}</td>
+                      <td className="px-2 py-1">{job.target_id}</td>
+                      <td className="px-2 py-1">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                            job.status === "READY"
+                              ? "bg-green-950/60 text-green-300"
+                              : job.status === "FAILED"
+                                ? "bg-primary/10 text-primary"
+                                : job.status === "PROCESSING"
+                                  ? "bg-blue-950/60 text-blue-300"
+                                  : "bg-secondary text-muted-foreground"
+                          }`}
+                        >
+                          {job.status}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1">{job.progress}%</td>
+                      <td className="px-2 py-1">{job.attempts}</td>
+                      <td className="max-w-xs truncate px-2 py-1 text-xs text-muted-foreground" title={job.error || undefined}>
+                        {job.error || "-"}
+                      </td>
+                      <td className="px-2 py-1">
+                        {job.status === "FAILED" && (
+                          <button
+                            type="button"
+                            onClick={() => handleRetryJob(job.id)}
+                            disabled={retryingJobId === job.id}
+                            className="admin-button w-fit px-3 py-1 text-xs"
+                          >
+                            {retryingJobId === job.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                            Reintentar
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         {activeTab === "modificar" && (
           <section className="grid gap-4 lg:grid-cols-2">

@@ -2,7 +2,7 @@ from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-from src.db import Calificacion, Contenido, Descarga, Episodio, Genero, Perfil, Temporada, VideoVariant, Vista
+from src.db import Calificacion, Contenido, Descarga, Episodio, Genero, MediaJob, Perfil, Temporada, VideoVariant, Vista
 
 
 class GeneroRepository:
@@ -338,6 +338,92 @@ class VideoVariantRepository:
             variant.video_size = data.get("video_size")
 
         self.db.commit()
+
+
+class MediaJobRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def create(
+        self,
+        media_type: str,
+        target_id: int,
+        source_storage_key: str,
+    ) -> MediaJob:
+        job = MediaJob(
+            media_type=media_type,
+            target_id=target_id,
+            source_storage_key=source_storage_key,
+        )
+        self.db.add(job)
+        self.db.commit()
+        self.db.refresh(job)
+        return job
+
+    def find_by_id(self, job_id: str) -> MediaJob | None:
+        return self.db.query(MediaJob).filter(MediaJob.id == job_id).first()
+
+    def list_recent(self, limit: int = 50) -> list[MediaJob]:
+        return (
+            self.db.query(MediaJob)
+            .order_by(MediaJob.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+
+    def update_fields(self, job_id: str, **fields) -> MediaJob | None:
+        job = self.find_by_id(job_id)
+        if not job:
+            return None
+
+        for key, value in fields.items():
+            setattr(job, key, value)
+
+        self.db.commit()
+        self.db.refresh(job)
+        return job
+
+    def mark_processing(self, job_id: str) -> MediaJob | None:
+        return self.update_fields(
+            job_id,
+            status="PROCESSING",
+            error=None,
+            started_at=func.now(),
+        )
+
+    def mark_failed(self, job_id: str, error: str) -> MediaJob | None:
+        return self.update_fields(
+            job_id,
+            status="FAILED",
+            error=error,
+            finished_at=func.now(),
+        )
+
+    def mark_ready(self, job_id: str) -> MediaJob | None:
+        return self.update_fields(
+            job_id,
+            status="READY",
+            error=None,
+            progress=100,
+            finished_at=func.now(),
+        )
+
+    def reset_stale_processing(self) -> list[MediaJob]:
+        """Devuelve a QUEUED los jobs que quedaron en PROCESSING (crash del worker)."""
+        stale = (
+            self.db.query(MediaJob)
+            .filter(MediaJob.status == "PROCESSING")
+            .all()
+        )
+        for job in stale:
+            job.status = "QUEUED"
+            job.error = None
+            job.started_at = None
+        if stale:
+            self.db.commit()
+            for job in stale:
+                self.db.refresh(job)
+        return stale
 
 
 class TemporadaRepository:

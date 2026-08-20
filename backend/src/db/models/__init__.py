@@ -5,6 +5,7 @@ from src.db.models.product_model import (                    # Modelos de produc
     Descarga,
     Episodio,                                                # Modelo de episodio
     Genero,                                                  # Modelo de género
+    MediaJob,
     Temporada,                                               # Modelo de temporada
     VideoVariant,
     Vista,                                                   # Modelo de vista
@@ -18,6 +19,7 @@ __all__ = [
     "UserSession", "EmailToken",
     "Genero",                                                # Exporta modelo Género
     "Contenido",                                             # Exporta modelo Contenido
+    "MediaJob",
     "Descarga",
     "Temporada",                                             # Exporta modelo Temporada
     "Episodio",                                              # Exporta modelo Episodio

@@ -62,6 +62,7 @@ export interface Contenido {
   video_mime?: string;
   video_size?: number;
   video_variants?: VideoVariant[];
+  processing_job_id?: string | null;
 }
 
 export interface Temporada {
@@ -87,6 +88,7 @@ export interface Episodio {
   video_variants?: VideoVariant[];
   thumbnail_url?: string;
   processing_warning?: ProcessingWarning;
+  processing_job_id?: string | null;
 }
 
 export interface PlaybackResponse {

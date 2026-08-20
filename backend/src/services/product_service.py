@@ -17,9 +17,9 @@ from src.dtos import (
     EpisodioResponseDTO,
     DescargaResponseDTO,
     GeneroResponseDTO,
+    MediaJobResponseDTO,
     ReporteVisualizacionDTO,
     ReporteVisualizacionItemDTO,
-    VideoProcessingWarningDTO,
     TemporadaResponseDTO,
     UpdateContenidoDTO,
     UpdateEpisodioDTO,
@@ -46,13 +46,14 @@ from src.repositories import (
     DescargaRepository,
     EpisodioRepository,
     GeneroRepository,
+    MediaJobRepository,
     TemporadaRepository,
     VideoVariantRepository,
     VistaRepository,
 )
 from src.repositories import PerfilRepository
 from src.services.storage_service import StorageService
-from src.services.video_processing_service import QUALITY_PRIORITY, VideoProcessingService
+from src.services.video_processing_service import QUALITY_PRIORITY
 from src.utils import ConflictError, ForbiddenError, NotFoundError
 
 
@@ -63,21 +64,22 @@ class VideoSourceDTO(BaseModel):
     quality: str | None = None
 
 
-def _variant_uploads_to_payload(variants) -> dict[str, dict]:
-    return {
-        quality: {
-            "video_storage_key": upload.object_key,
-            "video_mime": upload.mime_type,
-            "video_size": upload.size,
-        }
-        for quality, upload in variants.items()
-    }
+def _enqueue_media_job(
+    db: Session,
+    media_type: str,
+    target_id: int,
+    source_storage_key: str,
+) -> str:
+    """Guarda el original en el job y encola la transcodificacion en el worker."""
+    from src.workers import process_media_job  # import perezoso: evita efectos al importar la API
 
-
-def _processing_warning(source_quality: str, message: str | None) -> VideoProcessingWarningDTO | None:
-    if not message:
-        return None
-    return VideoProcessingWarningDTO(message=message, source_quality=source_quality)
+    job = MediaJobRepository(db).create(
+        media_type=media_type,
+        target_id=target_id,
+        source_storage_key=source_storage_key,
+    )
+    process_media_job.send(job.id)
+    return job.id
 
 
 class GeneroService:
@@ -125,6 +127,7 @@ class GeneroService:
 
 class ContenidoService:
     def __init__(self, db: Session):
+        self.db = db
         self.contenido_repo = ContenidoRepository(db)
         self.genero_repo = GeneroRepository(db)
         self.perfil_repo = PerfilRepository(db)
@@ -148,18 +151,19 @@ class ContenidoService:
 
         storage = StorageService()
         folder_id = storage.create_folder(dto.titulo)
-        video = None
+        source_key = None
 
         if dto.tipo == "pelicula":
             if video_file is None:
                 raise ConflictError("Una pelicula debe incluir un archivo de video")
             self._validate_video_file(video_file)
-            processed_video = VideoProcessingService(storage).process_and_upload_variants(
-                video_file=video_file,
-                parent_folder_id=folder_id,
+            original = storage.upload_video(
+                video_file,
+                f"{dto.titulo}-original",
+                video_file.content_type or "video/mp4",
+                folder_id,
             )
-            video = processed_video.max_variant
-            dto.duracion_min = processed_video.duration_min
+            source_key = original.object_key
         elif video_file is not None:
             raise ConflictError("Las series no llevan video directo; carga videos en sus episodios")
 
@@ -168,28 +172,27 @@ class ContenidoService:
             tipo=dto.tipo,
             anio=dto.anio,
             descripcion=dto.descripcion,
-            duracion_min=dto.duracion_min,
+            duracion_min=None,
             clasificacion_edad=dto.clasificacion_edad,
             generos_ids=dto.generos_ids,
             storage_folder_id=folder_id,
-            video_storage_key=video.object_key if video else None,
-            video_mime=video.mime_type if video else None,
-            video_size=video.size if video else None,
+            video_storage_key=None,
+            video_mime=None,
+            video_size=None,
             portada_url=None,
         )
         if portada_file is not None:
             portada_url = self._store_portada(portada_file, contenido.id)
             contenido = self.contenido_repo.update(contenido.id, portada_url=portada_url) or contenido
-        if video and dto.tipo == "pelicula":
-            self.video_variant_repo.replace_for_contenido(
-                contenido_id=contenido.id,
-                variants=_variant_uploads_to_payload(processed_video.variants),
-            )
+
         response = to_contenido_response(contenido)
-        if video and dto.tipo == "pelicula":
-            response.processing_warning = _processing_warning(
-                processed_video.source_quality,
-                processed_video.warning_message,
+        if source_key:
+            # El procesamiento es asincrono: el worker transcodifica y publica el video.
+            response.processing_job_id = _enqueue_media_job(
+                self.db,
+                "pelicula",
+                contenido.id,
+                source_key,
             )
         return response
 
@@ -270,16 +273,15 @@ class ContenidoService:
             parent_folder_id = contenido_actual.storage_folder_id or storage.create_folder(
                 fields.get("titulo", contenido_actual.titulo)
             )
-            processed_video = VideoProcessingService(storage).process_and_upload_variants(
-                video_file=video_file,
-                parent_folder_id=parent_folder_id,
+            original = storage.upload_video(
+                video_file,
+                f"{contenido_actual.titulo}-original",
+                video_file.content_type or "video/mp4",
+                parent_folder_id,
             )
-            video = processed_video.max_variant
             fields["storage_folder_id"] = parent_folder_id
-            fields["video_storage_key"] = video.object_key
-            fields["video_mime"] = video.mime_type
-            fields["video_size"] = video.size
-            fields["duracion_min"] = processed_video.duration_min
+        else:
+            original = None
 
         if portada_file is not None:
             portada_url = self._store_portada(portada_file, contenido_id)
@@ -287,16 +289,14 @@ class ContenidoService:
             fields["portada_url"] = portada_url
 
         contenido = self.contenido_repo.update(contenido_id, **fields)
-        if video_file is not None:
-            self.video_variant_repo.replace_for_contenido(
-                contenido_id=contenido.id,
-                variants=_variant_uploads_to_payload(processed_video.variants),
-            )
         response = to_contenido_response(contenido)
-        if video_file is not None:
-            response.processing_warning = _processing_warning(
-                processed_video.source_quality,
-                processed_video.warning_message,
+        if original is not None:
+            # El reemplazo del video es asincrono: se conserva el video actual hasta que el worker termine.
+            response.processing_job_id = _enqueue_media_job(
+                self.db,
+                "pelicula",
+                contenido.id,
+                original.object_key,
             )
         return response
 
@@ -506,6 +506,7 @@ class TemporadaService:
 
 class EpisodioService:
     def __init__(self, db: Session):
+        self.db = db
         self.temporada_repo = TemporadaRepository(db)
         self.episodio_repo = EpisodioRepository(db)
         self.perfil_repo = PerfilRepository(db)
@@ -526,54 +527,38 @@ class EpisodioService:
             raise ConflictError("La temporada no tiene carpeta de storage asociada")
         if video_file is None:
             raise ConflictError("Un episodio debe incluir un archivo de video")
-
-        content_type = video_file.content_type or ""
-        if not content_type.startswith("video/"):
-            raise ConflictError("El archivo debe ser un video")
+        self._validate_video_file(video_file)
 
         storage = StorageService()
         episode_folder_id = storage.create_folder(
             name=f"Episodio {dto.numero} - {dto.titulo}",
             parent_folder_id=temporada.storage_folder_id,
         )
-        processed_video = VideoProcessingService(storage).process_and_upload_variants(
-            video_file=video_file,
-            parent_folder_id=episode_folder_id,
+        original = storage.upload_video(
+            video_file,
+            f"Episodio {dto.numero} - {dto.titulo}-original",
+            video_file.content_type or "video/mp4",
+            episode_folder_id,
         )
-        video = processed_video.max_variant
 
         episodio = self.episodio_repo.create(
             temporada_id=dto.temporada_id,
             numero=dto.numero,
             titulo=dto.titulo,
-            duracion_min=processed_video.duration_min,
+            duracion_min=0.0,  # placeholder: el worker setea la duracion real al procesar
             storage_folder_id=episode_folder_id,
-            video_storage_key=video.object_key,
-            video_mime=video.mime_type,
-            video_size=video.size,
+            video_storage_key=None,
+            video_mime=None,
+            video_size=None,
             thumbnail_url=None,
         )
 
-        self.video_variant_repo.replace_for_episodio(
-            episodio_id=episodio.id,
-            variants=_variant_uploads_to_payload(processed_video.variants),
-        )
-        try:
-            thumbnail_url = self._store_episode_thumbnail(
-                processed_video=processed_video,
-                episodio_id=episodio.id,
-                temporada=temporada,
-            )
-        except Exception:
-            thumbnail_url = None
-        if thumbnail_url:
-            episodio = self.episodio_repo.update(episodio.id, thumbnail_url=thumbnail_url) or episodio
-        episodio = self.episodio_repo.find_by_id(episodio.id) or episodio
-
         response = to_episodio_response(episodio)
-        response.processing_warning = _processing_warning(
-            processed_video.source_quality,
-            processed_video.warning_message,
+        response.processing_job_id = _enqueue_media_job(
+            self.db,
+            "episodio",
+            episodio.id,
+            original.object_key,
         )
         return response
 
@@ -605,6 +590,7 @@ class EpisodioService:
         if not episodio:
             raise NotFoundError("Episodio no encontrado")
 
+        original = None
         if video_file is not None:
             self._validate_video_file(video_file)
             storage = StorageService()
@@ -612,35 +598,23 @@ class EpisodioService:
                 name=f"Episodio {fields.get('numero', episodio.numero)} - {fields.get('titulo', episodio.titulo)}",
                 parent_folder_id=episodio.temporada.storage_folder_id,
             )
-            processed_video = VideoProcessingService(storage).process_and_upload_variants(
-                video_file=video_file,
-                parent_folder_id=episode_folder_id,
+            original = storage.upload_video(
+                video_file,
+                f"Episodio {fields.get('numero', episodio.numero)} - {fields.get('titulo', episodio.titulo)}-original",
+                video_file.content_type or "video/mp4",
+                episode_folder_id,
             )
-            video = processed_video.max_variant
             fields["storage_folder_id"] = episode_folder_id
-            fields["video_storage_key"] = video.object_key
-            fields["video_mime"] = video.mime_type
-            fields["video_size"] = video.size
-            fields["duracion_min"] = processed_video.duration_min
-            thumbnail_url = self._store_episode_thumbnail(
-                processed_video=processed_video,
-                episodio_id=episodio.id,
-                temporada=episodio.temporada,
-            )
-            self._delete_asset(episodio.thumbnail_url)
-            fields["thumbnail_url"] = thumbnail_url
 
         episodio = self.episodio_repo.update(episodio_id, **fields)
-        if video_file is not None:
-            self.video_variant_repo.replace_for_episodio(
-                episodio_id=episodio.id,
-                variants=_variant_uploads_to_payload(processed_video.variants),
-            )
         response = to_episodio_response(episodio)
-        if video_file is not None:
-            response.processing_warning = _processing_warning(
-                processed_video.source_quality,
-                processed_video.warning_message,
+        if original is not None:
+            # El reemplazo del video es asincrono: se conserva el video actual hasta que el worker termine.
+            response.processing_job_id = _enqueue_media_job(
+                self.db,
+                "episodio",
+                episodio.id,
+                original.object_key,
             )
         return response
 
@@ -723,23 +697,46 @@ class EpisodioService:
             return None
         return sorted(allowed_variants, key=lambda variant: QUALITY_PRIORITY.get(variant.quality, 0), reverse=True)[0]
 
-    def _store_episode_thumbnail(self, processed_video, episodio_id: int, temporada) -> str | None:
-        if not processed_video.thumbnail:
-            return None
-
-        return StorageService().upload_asset_bytes(
-            payload=processed_video.thumbnail,
-            filename=f"episodio-{episodio_id}-thumbnail.jpg",
-            mime_type=processed_video.thumbnail_mime,
-            asset_prefix=(
-                f"{settings.S3_ASSETS_PREFIX.strip('/')}/contenidos/{temporada.contenido_id}/"
-                f"temporadas/{temporada.id}/episodios/{episodio_id}/miniaturas"
-            ),
-        ).object_key
-
     def _delete_asset(self, asset_key: str | None) -> None:
         if asset_key and asset_key.startswith(f"{settings.S3_ASSETS_PREFIX.strip('/')}/"):
             StorageService().delete_object(asset_key)
+
+
+class MediaJobService:
+    def __init__(self, db: Session):
+        self.media_job_repo = MediaJobRepository(db)
+
+    def list_recent(self, limit: int = 50) -> list[MediaJobResponseDTO]:
+        return [
+            MediaJobResponseDTO.model_validate(job)
+            for job in self.media_job_repo.list_recent(limit)
+        ]
+
+    def get(self, job_id: str) -> MediaJobResponseDTO:
+        job = self.media_job_repo.find_by_id(job_id)
+        if not job:
+            raise NotFoundError("Job no encontrado")
+        return MediaJobResponseDTO.model_validate(job)
+
+    def retry(self, job_id: str) -> MediaJobResponseDTO:
+        job = self.media_job_repo.find_by_id(job_id)
+        if not job:
+            raise NotFoundError("Job no encontrado")
+        if job.status != "FAILED":
+            raise ConflictError("Solo se pueden reintentar jobs fallidos")
+
+        self.media_job_repo.update_fields(
+            job_id,
+            status="QUEUED",
+            error=None,
+            progress=0,
+            started_at=None,
+            finished_at=None,
+        )
+        from src.workers import process_media_job
+
+        process_media_job.send(job_id)
+        return self.get(job_id)
 
 
 class VistaService:

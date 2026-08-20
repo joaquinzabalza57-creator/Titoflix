@@ -4,6 +4,7 @@ from .product_repository import (
     DescargaRepository,
     EpisodioRepository,              # Repositorio de Episodios
     GeneroRepository,                # Repositorio de Géneros
+    MediaJobRepository,
     TemporadaRepository,             # Repositorio de Temporadas
     VideoVariantRepository,
     VistaRepository,                 # Repositorio de Vistas
@@ -18,6 +19,7 @@ __all__ = [               # Exporta Repositorio de Usuarios
     "ContenidoRepository",           # Exporta Repositorio de Contenido
     "DescargaRepository",
     "TemporadaRepository",           # Exporta Repositorio de Temporadas
+    "MediaJobRepository",
     "VideoVariantRepository",
     "EpisodioRepository",            # Exporta Repositorio de Episodios
     "VistaRepository",               # Exporta Repositorio de Vistas

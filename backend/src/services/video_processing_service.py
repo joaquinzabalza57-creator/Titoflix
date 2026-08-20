@@ -8,6 +8,7 @@ import tempfile
 
 from fastapi import UploadFile
 
+from src.config.env import settings
 from src.services.storage_service import StorageFileUploadResult, StorageService
 from src.utils import ConflictError
 
@@ -54,50 +55,79 @@ class VideoProcessingService:
             with source_path.open("wb") as destination:
                 shutil.copyfileobj(video_file.file, destination)
 
-            metadata = self._probe_video_metadata(source_path)
-            source_height = metadata["height"]
-            duration_min = round(metadata["duration_seconds"] / 60, 2)
-            source_quality = self._quality_for_height(source_height)
-            allowed_qualities = [
-                quality
-                for quality, target_height in QUALITY_HEIGHTS.items()
-                if target_height <= QUALITY_HEIGHTS[source_quality]
-            ]
-            variants: dict[str, StorageFileUploadResult] = {}
-
-            for quality in allowed_qualities:
-                target_height = QUALITY_HEIGHTS[quality]
-                output_path = temp_path / f"{quality}.mp4"
-                self._transcode(source_path, output_path, target_height)
-
-                variants[quality] = self.storage.upload_video_variant(
-                    file_path=output_path,
-                    parent_folder_id=parent_folder_id,
-                    quality=quality,
-                    mime_type="video/mp4",
-                )
-
-            max_quality = max(variants, key=lambda quality: QUALITY_PRIORITY[quality])
-            thumbnail = self._extract_thumbnail(
+            return self.process_source_file(
                 source_path=source_path,
-                output_path=temp_path / "thumbnail.jpg",
-                duration_seconds=metadata["duration_seconds"],
+                parent_folder_id=parent_folder_id,
             )
-            warning_message = None
-            if source_quality != "4K":
-                warning_message = (
-                    f"El video que se subio era de calidad {source_quality}, "
-                    "por lo que no se pudieron crear las calidades superiores."
-                )
-            return ProcessedVideoVariants(
-                max_quality=max_quality,
-                max_variant=variants[max_quality],
-                variants=variants,
-                duration_min=max(duration_min, 0.01),
-                source_quality=source_quality,
-                warning_message=warning_message,
-                thumbnail=thumbnail,
+
+    def process_source_file(
+        self,
+        source_path: Path,
+        parent_folder_id: str,
+    ) -> ProcessedVideoVariants:
+        """Procesa un archivo ya guardado en disco y sube las variantes a MinIO.
+
+        Es la pieza que ejecuta el worker asincrono; no toca el request HTTP.
+        """
+        self._validate_tools()
+
+        metadata = self._probe_video_metadata(source_path)
+        source_height = metadata["height"]
+        duration_min = round(metadata["duration_seconds"] / 60, 2)
+        source_quality = self._quality_for_height(source_height)
+        enabled_qualities = self._enabled_qualities()
+        lowest_quality = min(enabled_qualities, key=lambda quality: QUALITY_HEIGHTS[quality])
+        allowed_qualities = [
+            quality
+            for quality in enabled_qualities
+            if quality == lowest_quality or QUALITY_HEIGHTS[quality] <= source_height
+        ]
+        variants: dict[str, StorageFileUploadResult] = {}
+
+        for quality in allowed_qualities:
+            target_height = QUALITY_HEIGHTS[quality]
+            output_path = source_path.parent / f"{quality}.mp4"
+            self._transcode(source_path, output_path, target_height)
+
+            variants[quality] = self.storage.upload_video_variant(
+                file_path=output_path,
+                parent_folder_id=parent_folder_id,
+                quality=quality,
+                mime_type="video/mp4",
             )
+
+        max_quality = max(variants, key=lambda quality: QUALITY_PRIORITY[quality])
+        thumbnail = self._extract_thumbnail(
+            source_path=source_path,
+            output_path=source_path.parent / "thumbnail.jpg",
+            duration_seconds=metadata["duration_seconds"],
+        )
+        warning_message = None
+        if source_quality != "4K":
+            warning_message = (
+                f"El video que se subio era de calidad {source_quality}, "
+                "por lo que no se pudieron crear las calidades superiores."
+            )
+        elif "4K" not in allowed_qualities:
+            warning_message = (
+                "El video es 4K pero la generacion 4K esta desactivada "
+                "(MEDIA_ENABLE_4K=false)."
+            )
+        return ProcessedVideoVariants(
+            max_quality=max_quality,
+            max_variant=variants[max_quality],
+            variants=variants,
+            duration_min=max(duration_min, 0.01),
+            source_quality=source_quality,
+            warning_message=warning_message,
+            thumbnail=thumbnail,
+        )
+
+    def _enabled_qualities(self) -> list[str]:
+        enabled_qualities = ["FHD", "QHD"]
+        if settings.MEDIA_ENABLE_4K:
+            enabled_qualities.append("4K")
+        return enabled_qualities
 
     def _validate_tools(self) -> None:
         if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):

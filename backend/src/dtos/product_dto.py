@@ -25,6 +25,23 @@ class VideoProcessingWarningDTO(BaseModel):
     source_quality: str
 
 
+class MediaJobResponseDTO(BaseModel):
+    id: str
+    media_type: str
+    target_id: int
+    status: str
+    source_storage_key: str
+    error: str | None = None
+    attempts: int = 0
+    progress: int = 0
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
 class CreateContenidoDTO(BaseModel):
     titulo: str
     tipo: str
@@ -71,6 +88,7 @@ class ContenidoResponseDTO(BaseModel):
     video_variants: list[VideoVariantResponseDTO] = Field(default_factory=list)
     portada_url: str | None = None
     processing_warning: VideoProcessingWarningDTO | None = None
+    processing_job_id: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -129,6 +147,7 @@ class EpisodioResponseDTO(BaseModel):
     video_variants: list[VideoVariantResponseDTO] = Field(default_factory=list)
     thumbnail_url: str | None = None
     processing_warning: VideoProcessingWarningDTO | None = None
+    processing_job_id: str | None = None
 
     model_config = {"from_attributes": True}
 

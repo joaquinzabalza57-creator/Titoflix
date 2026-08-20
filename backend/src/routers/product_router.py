@@ -23,6 +23,7 @@ from src.dtos import (
     DescargaResponseDTO,
     EpisodioResponseDTO,
     GeneroResponseDTO,
+    MediaJobResponseDTO,
     TemporadaResponseDTO,
     UpdateContenidoDTO,
     VistaResponseDTO,
@@ -51,6 +52,7 @@ from src.services.product_service import (
     DescargaService,
     EpisodioService,
     GeneroService,
+    MediaJobService,
     MiListaService,
     ReporteService,
     TemporadaService,
@@ -257,6 +259,33 @@ def delete_genero(
     db: Session = Depends(get_db),
 ):
     GeneroService(db).delete(genero_id)
+
+
+@router.get("/media/jobs", response_model=list[MediaJobResponseDTO])
+def list_media_jobs(
+    limit: int = Query(default=50, le=200),
+    _admin: Cuenta = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return MediaJobService(db).list_recent(limit)
+
+
+@router.get("/media/jobs/{job_id}", response_model=MediaJobResponseDTO)
+def get_media_job(
+    job_id: str,
+    _admin: Cuenta = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return MediaJobService(db).get(job_id)
+
+
+@router.post("/media/jobs/{job_id}/retry", response_model=MediaJobResponseDTO)
+def retry_media_job(
+    job_id: str,
+    _admin: Cuenta = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return MediaJobService(db).retry(job_id)
 
 
 @router.post(

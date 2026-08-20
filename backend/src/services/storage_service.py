@@ -252,6 +252,17 @@ class StorageService:
         except ClientError:
             raise ConflictError("No se pudo eliminar el archivo del storage")
 
+    def download_to_file(self, object_key: str, destination: Path) -> None:
+        """Descarga un objeto de MinIO a un archivo local (para el worker)."""
+        try:
+            self.client.download_file(
+                Bucket=self.bucket_name,
+                Key=object_key,
+                Filename=str(destination),
+            )
+        except ClientError:
+            raise ConflictError("No se pudo descargar el archivo desde el storage")
+
     def delete_prefix(self, prefix: str | None) -> None:
         if not prefix:
             return

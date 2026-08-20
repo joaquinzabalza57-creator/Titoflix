@@ -502,3 +502,34 @@ export interface ReporteVisualizacion {
 export async function getReporteVisualizacion(anio: number, mes: number): Promise<ReporteVisualizacion> {
   return await apiRequest<ReporteVisualizacion>(`/reportes/visualizacion?anio=${anio}&mes=${mes}`);
 }
+
+// ─── Fase B: Media jobs (pipeline asincrono de transcodificacion) ───────────
+
+export type MediaJobStatus = "QUEUED" | "PROCESSING" | "READY" | "FAILED";
+
+export interface MediaJob {
+  id: string;
+  media_type: "pelicula" | "episodio";
+  target_id: number;
+  status: MediaJobStatus;
+  source_storage_key: string;
+  error: string | null;
+  attempts: number;
+  progress: number;
+  created_at: string | null;
+  updated_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export async function getMediaJob(jobId: string): Promise<MediaJob> {
+  return await apiRequest<MediaJob>(`/media/jobs/${jobId}`);
+}
+
+export async function listMediaJobs(limit = 50): Promise<MediaJob[]> {
+  return await apiRequest<MediaJob[]>(`/media/jobs?limit=${limit}`);
+}
+
+export async function retryMediaJob(jobId: string): Promise<MediaJob> {
+  return await apiRequest<MediaJob>(`/media/jobs/${jobId}/retry`, { method: "POST" });
+}
