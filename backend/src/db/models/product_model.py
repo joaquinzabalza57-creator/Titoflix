@@ -63,6 +63,7 @@ class Contenido(Base):
     video_mime = Column(String, nullable=True)
     video_size = Column(BigInteger, nullable=True)
     portada_url = Column(String, nullable=True)
+    hls_storage_key = Column(String, nullable=True)
 
     generos = relationship(
         "Genero",
@@ -130,6 +131,7 @@ class Episodio(Base):
     video_mime = Column(String, nullable=True)
     video_size = Column(BigInteger, nullable=True)
     thumbnail_url = Column(String, nullable=True)
+    hls_storage_key = Column(String, nullable=True)
 
     temporada = relationship("Temporada", back_populates="episodios")
     vistas = relationship("Vista", back_populates="episodio", cascade="all, delete-orphan")

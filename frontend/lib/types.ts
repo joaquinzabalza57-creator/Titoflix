@@ -93,6 +93,7 @@ export interface Episodio {
 
 export interface PlaybackResponse {
   stream_url: string;
+  hls_url?: string;
 }
 
 export interface Descarga {

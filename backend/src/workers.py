@@ -108,6 +108,7 @@ def process_media_job(job_id: str):
                     video_size=video.size,
                     duracion_min=processed.duration_min,
                     thumbnail_url=thumbnail_url,
+                    hls_storage_key=processed.hls_storage_key,
                 )
                 VideoVariantRepository(db).replace_for_episodio(
                     episodio_id=target.id,
@@ -120,6 +121,7 @@ def process_media_job(job_id: str):
                     video_mime=video.mime_type,
                     video_size=video.size,
                     duracion_min=processed.duration_min,
+                    hls_storage_key=processed.hls_storage_key,
                 )
                 VideoVariantRepository(db).replace_for_contenido(
                     contenido_id=target.id,

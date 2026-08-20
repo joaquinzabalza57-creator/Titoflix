@@ -23,6 +23,9 @@ QUALITY_PRIORITY = {
     "QHD": 2,
     "4K": 3,
 }
+# Ladder HLS adaptativo: 360/720/1080 hasta la resolucion del origen.
+HLS_LADDER = (1080, 720, 360)
+HLS_SEGMENT_SECONDS = 6
 
 
 @dataclass
@@ -35,6 +38,8 @@ class ProcessedVideoVariants:
     warning_message: str | None = None
     thumbnail: bytes | None = None
     thumbnail_mime: str = "image/jpeg"
+    hls_storage_key: str | None = None
+    hls_poster_key: str | None = None
 
 
 class VideoProcessingService:
@@ -102,6 +107,12 @@ class VideoProcessingService:
             output_path=source_path.parent / "thumbnail.jpg",
             duration_seconds=metadata["duration_seconds"],
         )
+        hls_storage_key, hls_poster_key = self._build_hls_package(
+            source_path=source_path,
+            parent_folder_id=parent_folder_id,
+            source_height=source_height,
+            duration_seconds=metadata["duration_seconds"],
+        )
         warning_message = None
         if source_quality != "4K":
             warning_message = (
@@ -121,7 +132,197 @@ class VideoProcessingService:
             source_quality=source_quality,
             warning_message=warning_message,
             thumbnail=thumbnail,
+            hls_storage_key=hls_storage_key,
+            hls_poster_key=hls_poster_key,
         )
+
+    def _build_hls_package(
+        self,
+        source_path: Path,
+        parent_folder_id: str,
+        source_height: int,
+        duration_seconds: float,
+    ) -> tuple[str | None, str | None]:
+        """Genera el paquete HLS VOD (master + rendiciones 360/720/1080 + poster) y lo sube a MinIO."""
+        heights = [height for height in HLS_LADDER if height <= source_height]
+        if not heights:
+            heights = [HLS_LADDER[-1]]
+
+        hls_dir = source_path.parent / "hls"
+        hls_dir.mkdir(parents=True, exist_ok=True)
+
+        renditions = []
+        for height in heights:
+            rendition_dir = hls_dir / f"{height}p"
+            rendition_dir.mkdir(exist_ok=True)
+            self._transcode_hls_rendition(source_path, rendition_dir, height)
+            renditions.append(self._probe_rendition(rendition_dir, height))
+
+        master_path = hls_dir / "master.m3u8"
+        master_path.write_text(
+            self._build_master_playlist(renditions),
+            encoding="utf-8",
+        )
+        poster_path = self._extract_poster(
+            source_path=source_path,
+            output_path=hls_dir / "poster.webp",
+            duration_seconds=duration_seconds,
+        )
+
+        hls_prefix = f"{parent_folder_id.strip('/')}/hls".strip("/")
+        master_key = f"{hls_prefix}/master.m3u8"
+        for file_path in sorted(hls_dir.rglob("*")):
+            if not file_path.is_file():
+                continue
+            rel_path = file_path.relative_to(hls_dir).as_posix()
+            mime_type = self._hls_mime_type(rel_path)
+            self.storage.upload_file_path(
+                file_path=file_path,
+                object_key=f"{hls_prefix}/{rel_path}",
+                mime_type=mime_type,
+            )
+
+        poster_key = f"{hls_prefix}/poster.webp" if poster_path else None
+        return master_key, poster_key
+
+    def _transcode_hls_rendition(
+        self,
+        source_path: Path,
+        output_dir: Path,
+        target_height: int,
+    ) -> None:
+        command = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(source_path),
+            "-vf",
+            f"scale=-2:min(ih\\,{target_height})",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-profile:v",
+            "high",
+            "-level",
+            "4.0",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-hls_time",
+            str(HLS_SEGMENT_SECONDS),
+            "-hls_playlist_type",
+            "vod",
+            "-hls_segment_type",
+            "fmp4",
+            "-hls_flags",
+            "independent_segments",
+            "-hls_segment_filename",
+            str(output_dir / "seg_%05d.m4s"),
+            str(output_dir / "index.m3u8"),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            raise ConflictError("No se pudo generar la rendicion HLS con FFmpeg")
+
+    def _probe_rendition(self, rendition_dir: Path, height: int) -> dict:
+        playlist_path = rendition_dir / "index.m3u8"
+        command = [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height,avg_frame_rate,codec_name,profile:format=bit_rate",
+            "-of",
+            "json",
+            str(playlist_path),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        width = height * 16 // 9
+        bit_rate = 0
+        frame_rate = 25.0
+        if result.returncode == 0:
+            data = json.loads(result.stdout or "{}")
+            stream = (data.get("streams") or [{}])[0]
+            width = int(stream.get("width") or width)
+            bit_rate = int((data.get("format") or {}).get("bit_rate") or 0)
+            avg_rate = stream.get("avg_frame_rate")
+            try:
+                num, den = avg_rate.split("/")
+                frame_rate = round(int(num) / int(den), 3) if int(den) else 25.0
+            except (ValueError, ZeroDivisionError, AttributeError):
+                frame_rate = 25.0
+
+        audio_bits = 131072
+        bandwidth = (bit_rate + audio_bits) if bit_rate > 0 else self._estimate_bandwidth(height)
+        return {
+            "height": height,
+            "width": width,
+            "bandwidth": bandwidth,
+            "frame_rate": frame_rate,
+        }
+
+    def _estimate_bandwidth(self, height: int) -> int:
+        table = {1080: 5_000_000, 720: 2_800_000, 360: 800_000}
+        return table.get(height, 800_000)
+
+    def _build_master_playlist(self, renditions: list[dict]) -> str:
+        lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"]
+        for rendition in sorted(renditions, key=lambda item: -item["height"]):
+            lines.append(
+                "#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{height},"
+                'CODECS="avc1.64001f,mp4a.40.2",FRAME-RATE={frame_rate}'.format(
+                    bandwidth=rendition["bandwidth"],
+                    width=rendition["width"],
+                    height=rendition["height"],
+                    frame_rate=rendition["frame_rate"],
+                )
+            )
+            lines.append(f"{rendition['height']}p/index.m3u8")
+        lines.append("#EXT-X-ENDLIST")
+        return "\n".join(lines) + "\n"
+
+    def _extract_poster(self, source_path: Path, output_path: Path, duration_seconds: float) -> Path | None:
+        seek_second = max(1, int(random.uniform(duration_seconds * 0.1, duration_seconds * 0.75)))
+        command = [
+            "ffmpeg",
+            "-y",
+            "-ss",
+            str(seek_second),
+            "-i",
+            str(source_path),
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=-2:720",
+            "-c:v",
+            "libwebp",
+            "-lossless",
+            "0",
+            "-q:v",
+            "75",
+            str(output_path),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        if result.returncode != 0 or not output_path.exists():
+            return None
+        return output_path
+
+    def _hls_mime_type(self, rel_path: str) -> str:
+        if rel_path.endswith(".m3u8"):
+            return "application/vnd.apple.mpegurl"
+        if rel_path.endswith(".webp"):
+            return "image/webp"
+        return "video/mp4"
 
     def _enabled_qualities(self) -> list[str]:
         enabled_qualities = ["FHD", "QHD"]

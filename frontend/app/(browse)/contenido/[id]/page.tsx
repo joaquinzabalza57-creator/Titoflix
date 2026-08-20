@@ -193,7 +193,7 @@ export default function ContentDetailPage() {
       if (profile?.id) params.set("perfil_id", String(profile.id));
       const path = `/contenidos/${content.id}/playback${params.toString() ? `?${params.toString()}` : ""}`;
       const data = await apiRequest<PlaybackResponse>(path);
-      const streamUrl = getBackendUrl(data.stream_url);
+      const streamUrl = getBackendUrl(data.hls_url || data.stream_url);
       const playerParams = new URLSearchParams({
         url: streamUrl,
         title: content.titulo,
@@ -231,7 +231,7 @@ export default function ContentDetailPage() {
       if (profile?.id) params.set("perfil_id", String(profile.id));
       const path = `/episodios/${episodio.id}/playback${params.toString() ? `?${params.toString()}` : ""}`;
       const data = await apiRequest<PlaybackResponse>(path);
-      const streamUrl = getBackendUrl(data.stream_url);
+      const streamUrl = getBackendUrl(data.hls_url || data.stream_url);
       const title = `${content.titulo} - T${selectedTemporada.numero} E${episodio.numero}: ${episodio.titulo}`;
       const playerParams = new URLSearchParams({
         url: streamUrl,

@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     S3_ASSETS_PREFIX: str = "assets"
     MEDIA_ENABLE_4K: bool = False                 # Genera 4K solo si el origen lo permite y esto esta activo (experimental)
     MEDIA_ORIGINAL_RETENTION_DAYS: int = 30      # Dias que se conserva el original en MinIO antes de poder limpiarse
+    MEDIA_HLS_TOKEN_MINUTES: int = 720           # Validez del token de media para HLS (12h: aguanta cualquier pelicula)
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""

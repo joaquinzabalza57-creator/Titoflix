@@ -62,6 +62,7 @@ class VideoSourceDTO(BaseModel):
     mime_type: str
     filename: str
     quality: str | None = None
+    hls_storage_key: str | None = None
 
 
 def _enqueue_media_job(
@@ -359,6 +360,7 @@ class ContenidoService:
                 mime_type=variant.video_mime or "video/mp4",
                 filename=contenido.titulo,
                 quality=variant.quality,
+                hls_storage_key=contenido.hls_storage_key,
             )
         if quality and contenido.video_variants:
             raise NotFoundError("No hay video cargado para esa calidad")
@@ -369,6 +371,7 @@ class ContenidoService:
             file_id=contenido.video_storage_key,
             mime_type=contenido.video_mime or "video/mp4",
             filename=contenido.titulo,
+            hls_storage_key=contenido.hls_storage_key,
         )
 
     def _validate_content_payload(
@@ -665,6 +668,7 @@ class EpisodioService:
                 mime_type=variant.video_mime or "video/mp4",
                 filename=episodio.titulo,
                 quality=variant.quality,
+                hls_storage_key=episodio.hls_storage_key,
             )
         if quality and episodio.video_variants:
             raise NotFoundError("No hay video cargado para esa calidad")
@@ -675,6 +679,7 @@ class EpisodioService:
             file_id=episodio.video_storage_key,
             mime_type=episodio.video_mime or "video/mp4",
             filename=episodio.titulo,
+            hls_storage_key=episodio.hls_storage_key,
         )
 
     def _validate_video_file(self, video_file: UploadFile) -> None:

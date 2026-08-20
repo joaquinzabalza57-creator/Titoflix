@@ -89,6 +89,7 @@ class ContenidoResponseDTO(BaseModel):
     portada_url: str | None = None
     processing_warning: VideoProcessingWarningDTO | None = None
     processing_job_id: str | None = None
+    hls_storage_key: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -148,6 +149,7 @@ class EpisodioResponseDTO(BaseModel):
     thumbnail_url: str | None = None
     processing_warning: VideoProcessingWarningDTO | None = None
     processing_job_id: str | None = None
+    hls_storage_key: str | None = None
 
     model_config = {"from_attributes": True}
 

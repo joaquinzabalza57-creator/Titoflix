@@ -1,14 +1,19 @@
 from datetime import datetime, timedelta
 import mimetypes
+import posixpath
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
+import urllib.request
+import urllib.error
 from sqlalchemy.orm import Session
 
 from src.db import get_db
 from src.db.models import Cuenta, Descarga, Perfil
+from src.repositories import ContenidoRepository, EpisodioRepository
+from src.config import settings
 from src.dtos import (
     CreateCalificacionDTO,
     CreateContenidoDTO,
@@ -61,7 +66,14 @@ from src.services.product_service import (
 from src.services.auth_service import AuthService
 from src.dtos import UpdateEpisodioDTO, UpdateTemporadaDTO
 from src.services.storage_service import StorageService
-from src.utils import BadRequestError, ForbiddenError, UnauthorizedError, create_access_token, decode_access_token
+from src.utils import (
+    BadRequestError,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+    create_access_token,
+    decode_access_token,
+)
 
 
 router = APIRouter(tags=["products"])
@@ -150,6 +162,102 @@ def _stream_storage_video(
         media_type=mime_type,
         headers=headers,
     )
+
+
+def _hls_media_url_path(resource_type: str) -> str:
+    return "contenidos" if resource_type == "contenido" else "episodios"
+
+
+def _create_hls_token(current_user: Cuenta, resource_type: str, resource_id: int) -> str:
+    return create_access_token(
+        {
+            "sub": str(current_user.id),
+            "scope": "media",
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "quality": None,
+            "action": "hls",
+        },
+        expires_delta=timedelta(minutes=settings.MEDIA_HLS_TOKEN_MINUTES),
+    )
+
+
+def _rewrite_playlist(
+    text: str,
+    resource_type: str,
+    resource_id: int,
+    base_dir: str,
+    token: str,
+) -> str:
+    """Reescribe los URIs de un playlist HLS para que apunten a la API con el token firmado."""
+    prefix = f"/api/v1/{_hls_media_url_path(resource_type)}/{resource_id}/hls"
+    map_re = re.compile(r'^(#EXT-X-MAP:URI=")([^"]+)(".*)$')
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or "://" in stripped:
+            lines.append(line)
+            continue
+        m = map_re.match(stripped)
+        if m:
+            resolved = posixpath.normpath(posixpath.join(base_dir, m.group(2)))
+            if not resolved.startswith("..") and not resolved.startswith("/"):
+                lines.append(f'{m.group(1)}{prefix}/{resolved}?token={quote(token)}{m.group(3)}')
+                continue
+            lines.append(line)
+            continue
+        if stripped.startswith("#"):
+            lines.append(line)
+            continue
+        resolved = posixpath.normpath(posixpath.join(base_dir, stripped))
+        if resolved.startswith("..") or resolved.startswith("/"):
+            lines.append(line)
+            continue
+        lines.append(f"{prefix}/{resolved}?token={quote(token)}")
+    return "\n".join(lines) + ("\n" if not text.endswith("\n") else "")
+
+
+def _proxy_from_minio(presigned_url: str) -> Response:
+    """Proxy streaming: fetch desde MinIO con URL presignada y devuelve el contenido."""
+    try:
+        resp = urllib.request.urlopen(presigned_url, timeout=30)
+    except urllib.error.HTTPError as e:
+        return Response(status_code=e.code, content=e.read())
+    content_type = resp.headers.get("Content-Type", "application/octet-stream")
+    data = resp.read()
+    return Response(content=data, media_type=content_type)
+
+
+def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path: str, token: str) -> Response:
+    """Sirve playlists HLS (reescritas) y segmentos (proxy streaming desde MinIO)."""
+    _verify_media_token(token, resource_type, resource_id, None, "hls")
+    if ".." in posixpath.normpath(hls_path).split("/"):
+        raise BadRequestError("Ruta HLS invalida")
+
+    if resource_type == "episodio":
+        target = EpisodioRepository(db).find_by_id(resource_id)
+    else:
+        target = ContenidoRepository(db).find_by_id(resource_id)
+    if not target or not target.hls_storage_key:
+        raise NotFoundError("HLS no disponible para este recurso")
+    if not target.storage_folder_id:
+        raise NotFoundError("Recurso invalido")
+
+    object_key = f"{target.storage_folder_id.strip('/')}/hls/{hls_path}".strip("/")
+    storage = StorageService()
+    if hls_path.endswith(".m3u8"):
+        text = storage.get_object_text(object_key)
+        rewritten = _rewrite_playlist(
+            text=text,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            base_dir=posixpath.dirname(hls_path),
+            token=token,
+        )
+        return Response(content=rewritten, media_type="application/vnd.apple.mpegurl")
+
+    presigned = storage.build_presigned_url(object_key, expires_in=600)
+    return _proxy_from_minio(presigned)
 
 
 def _content_disposition(filename: str, mime_type: str) -> str:
@@ -376,7 +484,7 @@ def get_contenido_playback(
     )
     effective_quality = video.quality or quality
     token = _create_media_token(current_user, "contenido", contenido_id, effective_quality, "stream")
-    return {
+    response = {
         "stream_url": (
             f"/api/v1/contenidos/{contenido_id}/stream"
             f"?token={quote(token)}"
@@ -384,6 +492,22 @@ def get_contenido_playback(
         ),
         "mime_type": video.mime_type,
     }
+    if video.hls_storage_key:
+        hls_token = _create_hls_token(current_user, "contenido", contenido_id)
+        response["hls_url"] = (
+            f"/api/v1/contenidos/{contenido_id}/hls/master.m3u8?token={quote(hls_token)}"
+        )
+    return response
+
+
+@router.get("/contenidos/{contenido_id}/hls/{hls_path:path}")
+def stream_contenido_hls(
+    contenido_id: int,
+    hls_path: str,
+    token: str,
+    db: Session = Depends(get_db),
+):
+    return _serve_hls(db, "contenido", contenido_id, hls_path, token)
 
 
 @router.get("/contenidos/{contenido_id}/stream")
@@ -592,7 +716,7 @@ def get_episodio_playback(
     )
     effective_quality = video.quality or quality
     token = _create_media_token(current_user, "episodio", episodio_id, effective_quality, "stream")
-    return {
+    response = {
         "stream_url": (
             f"/api/v1/episodios/{episodio_id}/stream"
             f"?token={quote(token)}"
@@ -600,6 +724,22 @@ def get_episodio_playback(
         ),
         "mime_type": video.mime_type,
     }
+    if video.hls_storage_key:
+        hls_token = _create_hls_token(current_user, "episodio", episodio_id)
+        response["hls_url"] = (
+            f"/api/v1/episodios/{episodio_id}/hls/master.m3u8?token={quote(hls_token)}"
+        )
+    return response
+
+
+@router.get("/episodios/{episodio_id}/hls/{hls_path:path}")
+def stream_episodio_hls(
+    episodio_id: int,
+    hls_path: str,
+    token: str,
+    db: Session = Depends(get_db),
+):
+    return _serve_hls(db, "episodio", episodio_id, hls_path, token)
 
 
 @router.get("/episodios/{episodio_id}/stream")

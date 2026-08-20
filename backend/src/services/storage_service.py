@@ -263,6 +263,25 @@ class StorageService:
         except ClientError:
             raise ConflictError("No se pudo descargar el archivo desde el storage")
 
+    def get_object_text(self, object_key: str) -> str:
+        """Lee el contenido de un objeto de texto (manifests HLS)."""
+        try:
+            response = self.client.get_object(Bucket=self.bucket_name, Key=object_key)
+            try:
+                return response["Body"].read().decode("utf-8")
+            finally:
+                response["Body"].close()
+        except ClientError:
+            raise ConflictError("No se encontro el archivo en el storage")
+
+    def build_presigned_url(self, object_key: str, expires_in: int = 600) -> str:
+        """Genera una URL firmada de lectura para servir el objeto desde MinIO via gateway."""
+        return self.client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self.bucket_name, "Key": object_key},
+            ExpiresIn=expires_in,
+        )
+
     def delete_prefix(self, prefix: str | None) -> None:
         if not prefix:
             return

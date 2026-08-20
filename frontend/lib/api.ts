@@ -123,7 +123,8 @@ export function getAuthHeaders(): HeadersInit {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  keepalive = false
 ): Promise<T> {
   const isFormData = options.body instanceof FormData;
   const hasVideoUpload =
@@ -188,6 +189,7 @@ export async function apiRequest<T>(
   try {
     response = await fetch(url, {
       ...options,
+      keepalive,
       headers: buildHeaders(),
     });
   } catch {
@@ -205,7 +207,7 @@ export async function apiRequest<T>(
     const refreshed = await refreshAccessToken();
     if (refreshed) {
       try {
-        response = await fetch(url, { ...options, headers: buildHeaders() });
+        response = await fetch(url, { ...options, keepalive, headers: buildHeaders() });
       } catch {
         // Network failure during the retry: keep the original 401 response.
       }
@@ -411,11 +413,19 @@ export interface ReportVistaPayload {
   terminado?: boolean;
 }
 
-export async function reportarVista(perfilId: number, payload: ReportVistaPayload): Promise<void> {
-  await apiRequest(`/perfiles/${perfilId}/vistas`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+export async function reportarVista(
+  perfilId: number,
+  payload: ReportVistaPayload,
+  keepalive = false
+): Promise<void> {
+  await apiRequest(
+    `/perfiles/${perfilId}/vistas`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    keepalive
+  );
 }
 
 // ─── HU9: Calificaciones ─────────────────────────────────────────────────────

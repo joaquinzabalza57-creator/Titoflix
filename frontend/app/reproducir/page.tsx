@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useCallback } from "react";
+import { Suspense, useEffect, useRef, useCallback, useState } from "react";
 import Hls from "hls.js";
 import { useSearchParams, useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
@@ -23,15 +23,66 @@ function ReproducirContent() {
   const episodioId = searchParams.get("episodio_id");
   const startAt = Number(searchParams.get("t") || 0);
 
-  const videoRef = useRef<HTMLVideoElement>(null);
+const videoRef = useRef<HTMLVideoElement>(null);
   const lastReportedRef = useRef<number>(-REPORT_INTERVAL_SECONDS);
   const reportedTerminadoRef = useRef(false);
+  const hlsRef = useRef<Hls | null>(null);
+
+  const [levels, setLevels] = useState<Array<{ index: number; height: number }>>([]);
+  const [currentQuality, setCurrentQuality] = useState("Auto");
+  const [showQualityMenu, setShowQualityMenu] = useState(false);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !streamUrl || !streamUrl.includes(".m3u8") || video.canPlayType("application/vnd.apple.mpegurl") || !Hls.isSupported()) return;
+    if (!video || !streamUrl || !streamUrl.includes(".m3u8")) return;
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      // HLS nativo (Safari/iOS): sin selector de calidad via hls.js.
+      video.src = streamUrl;
+      return;
+    }
+    if (!Hls.isSupported()) return;
+
     const hls = new Hls({ enableWorker: true });
-    hls.loadSource(streamUrl); hls.attachMedia(video);
-    return () => hls.destroy();
+    hlsRef.current = hls;
+
+    hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+      const list = data.levels
+        .map((level, index) => ({ index, height: level.height || 0 }))
+        .filter((item) => item.height > 0)
+        .sort((a, b) => b.height - a.height);
+      setLevels(list);
+    });
+
+    hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+      const level = data.level;
+      if (level === -1) {
+        setCurrentQuality("Auto");
+      } else {
+        const height = hls.levels[level]?.height;
+        setCurrentQuality(height ? `${height}p` : `Nivel ${level}`);
+      }
+    });
+
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (!data.fatal) return;
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        setPlaybackError("Problema de red al cargar el video.");
+      } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        setPlaybackError("Error de reproduccion. Recuperando...");
+        hls.recoverMediaError();
+      } else {
+        setPlaybackError("No se pudo cargar el video.");
+      }
+    });
+
+    hls.loadSource(streamUrl);
+    hls.attachMedia(video);
+
+    return () => {
+      hlsRef.current = null;
+      hls.destroy();
+    };
   }, [streamUrl]);
 
   useEffect(() => {
@@ -55,7 +106,7 @@ function ReproducirContent() {
 
   // HU6: report progress via POST /perfiles/{id}/vistas
   const reportProgress = useCallback(
-    async (segundos: number, terminado: boolean) => {
+    async (segundos: number, terminado: boolean, keepalive = false) => {
       if (!profile?.id) return;
       if (!contenidoId && !episodioId) return;
 
@@ -74,7 +125,7 @@ function ReproducirContent() {
         } else if (contenidoId) {
           payload.contenido_id = Number(contenidoId);
         }
-        await reportarVista(profile.id, payload);
+        await reportarVista(profile.id, payload, keepalive);
       } catch {
         // Silently ignore progress report errors — they shouldn't interrupt playback
       }
@@ -126,12 +177,32 @@ function ReproducirContent() {
     const handleBeforeUnload = () => {
       const video = videoRef.current;
       if (!video) return;
-      // Best-effort sync report on tab close
-      reportProgress(video.currentTime, false);
+      // Best-effort sync report on tab close (keepalive keeps headers).
+      reportProgress(video.currentTime, false, true);
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [reportProgress]);
+
+  const handleRetry = useCallback(() => {
+    setPlaybackError(null);
+    const hls = hlsRef.current;
+    if (hls) {
+      hls.startLoad();
+    } else {
+      const video = videoRef.current;
+      if (video && streamUrl) {
+        video.load();
+      }
+    }
+  }, [streamUrl]);
+
+  const handleQualityChange = useCallback((index: number) => {
+    const hls = hlsRef.current;
+    if (!hls) return;
+    hls.currentLevel = index;
+    setShowQualityMenu(false);
+  }, []);
 
   const handleBack = () => {
     // Report current position before navigating away
@@ -172,8 +243,52 @@ function ReproducirContent() {
             <span className="font-medium">Volver</span>
           </button>
           <span className="text-white font-medium truncate">{title}</span>
+          <div className="flex-1" />
+          {levels.length > 0 && (
+            <div className="relative">
+              <button
+                onClick={() => setShowQualityMenu((value) => !value)}
+                className="flex items-center gap-1 text-xs font-medium px-2 py-1 rounded bg-black/40 text-white hover:bg-black/60 transition-colors"
+              >
+                {currentQuality}
+              </button>
+              {showQualityMenu && (
+                <div className="absolute right-0 mt-2 bg-neutral-900 border border-neutral-700 rounded shadow-lg overflow-hidden z-20">
+                  <button
+                    onClick={() => handleQualityChange(-1)}
+                    className="block w-full text-left px-4 py-2 text-sm text-white hover:bg-neutral-800"
+                  >
+                    Auto
+                  </button>
+                  {levels.map((item) => (
+                    <button
+                      key={item.index}
+                      onClick={() => handleQualityChange(item.index)}
+                      className="block w-full text-left px-4 py-2 text-sm text-white hover:bg-neutral-800"
+                    >
+                      {item.height}p
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
+
+      {playbackError && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70">
+          <div className="text-center p-6 bg-neutral-900 rounded-lg border border-neutral-700 max-w-sm">
+            <p className="text-white mb-4">{playbackError}</p>
+            <button
+              onClick={handleRetry}
+              className="bg-primary text-black font-medium px-4 py-2 rounded hover:opacity-90"
+            >
+              Reintentar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Video element */}
       <video
