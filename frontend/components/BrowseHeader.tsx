@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Crown, Loader2, Lock, LogOut, Menu, Plus, Search, Settings, Trash2, Upload, X } from "lucide-react";
+import { Check, Crown, Loader2, Lock, LogOut, Menu, MonitorSmartphone, Plus, Search, Settings, Trash2, Upload, X } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import { PinModal } from "./PinModal";
 import { ProfileAvatar } from "./ProfileAvatar";
@@ -175,6 +175,10 @@ export function BrowseHeader({ activeSection, account, onLogout, onProfileChange
                     setSettingsOpen(true);
                     setProfileMenuOpen(false);
                   }}
+                  onSessions={() => {
+                    setProfileMenuOpen(false);
+                    router.push("/cuenta");
+                  }}
                   onUpgrade={() => {
                     setUpgradeOpen(true);
                     setProfileMenuOpen(false);
@@ -307,6 +311,7 @@ function ProfileMenu({
   onProfileClick,
   onCreate,
   onSettings,
+  onSessions,
   onUpgrade,
   onLogout,
 }: {
@@ -318,6 +323,7 @@ function ProfileMenu({
   onProfileClick: (profile: Profile) => void;
   onCreate: () => void;
   onSettings: () => void;
+  onSessions: () => void;
   onUpgrade: () => void;
   onLogout: () => void;
 }) {
@@ -358,6 +364,14 @@ function ProfileMenu({
         >
           <Settings size={16} />
           Ajustes de cuenta
+        </button>
+        <button
+          type="button"
+          onClick={onSessions}
+          className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+        >
+          <MonitorSmartphone size={16} />
+          Sesiones activas
         </button>
         <button
           type="button"

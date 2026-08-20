@@ -27,7 +27,7 @@ class AuthService:
         account = Cuenta(email=email, password_hash=hash_password(password), plan=plan, role="user", email_verified=False)
         self.db.add(account); self.db.flush()
         raw = self._email_token(account.id, "verify", timedelta(hours=24)); self.db.commit()
-        EmailService().send(email, "Verifica tu cuenta Titoflix", f"Tu token de verificacion es: {raw}")
+        EmailService().send_verification(email, raw)
         return account
 
     def login(self, email: str, password: str, device: str) -> tuple[Cuenta, str, str]:
@@ -38,7 +38,7 @@ class AuthService:
         self.db.commit(); return account, access, refresh
 
     def admin_login(self, password: str, device: str, email: str | None = None) -> tuple[Cuenta, str, str]:
-        query = self.db.query(Cuenta).filter(Cuenta.is_admin.is_(True))
+        query = self.db.query(Cuenta).filter(Cuenta.role == "admin")
         if email: query = query.filter(Cuenta.email == email.lower().strip())
         for account in query.all():
             if account.email_verified and verify_password(password, account.password_hash):
@@ -62,6 +62,11 @@ class AuthService:
     def revoke_all(self, account_id: int) -> None:
         self.db.query(UserSession).filter(UserSession.cuenta_id == account_id, UserSession.revoked_at.is_(None)).update({"revoked_at": now()}); self.db.commit()
 
+    def revoke_session(self, account_id: int, session_id: str) -> None:
+        session = self.db.query(UserSession).filter(UserSession.id == session_id, UserSession.cuenta_id == account_id, UserSession.revoked_at.is_(None)).first()
+        if not session: raise UnauthorizedError("Sesion no encontrada")
+        session.revoked_at = now(); self.db.commit()
+
     def sessions(self, account_id: int, current_raw: str | None) -> list[UserSession]:
         current = digest(current_raw) if current_raw else ""
         items = self.db.query(UserSession).filter(UserSession.cuenta_id == account_id, UserSession.revoked_at.is_(None)).all()
@@ -75,13 +80,13 @@ class AuthService:
         account = self.cuenta_repo.find_by_email(email.lower().strip())
         if account and not account.email_verified:
             raw = self._email_token(account.id, "verify", timedelta(hours=24)); self.db.commit()
-            EmailService().send(account.email, "Verifica tu cuenta Titoflix", f"Tu token de verificacion es: {raw}")
+            EmailService().send_verification(account.email, raw)
 
     def forgot(self, email: str) -> None:
         account = self.cuenta_repo.find_by_email(email.lower().strip())
         if account:
             raw = self._email_token(account.id, "reset", timedelta(hours=1)); self.db.commit()
-            EmailService().send(account.email, "Restablece tu contrasena Titoflix", f"Tu token de restablecimiento es: {raw}")
+            EmailService().send_reset(account.email, raw)
 
     def reset(self, raw: str, password: str) -> None:
         token = self._consume(raw, "reset"); token.cuenta.password_hash = hash_password(password)

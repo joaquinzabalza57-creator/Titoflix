@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Check, Eye, EyeOff, Loader2, Mail } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
-import { apiRequest, register, setStoredAccount, setToken, isAuthenticated } from "@/lib/api";
+import { apiRequest, register, setToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import type { AuthResponse } from "@/lib/types";
 
@@ -87,18 +87,13 @@ export default function LoginPage() {
       });
 
       setToken(response.access_token);
-      setStoredAccount({
-        id: response.id,
-        email: response.email || email,
-        plan: response.plan || "basico",
-        is_admin: Boolean(response.is_admin),
-      });
-      
+
       login({
         id: response.id!,
         email: response.email || email,
         plan: response.plan || "basico",
         is_admin: Boolean(response.is_admin),
+        role: response.role as "user" | "admin" | undefined,
       });
 
       if (response.is_admin) {
@@ -107,7 +102,12 @@ export default function LoginPage() {
         router.push("/perfiles");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al iniciar sesion");
+      const message = err instanceof Error ? err.message : "Error al iniciar sesion";
+      if (message.toLowerCase().includes("verifica tu email")) {
+        router.push(`/verificar?email=${encodeURIComponent(email)}`);
+        return;
+      }
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -157,18 +157,13 @@ export default function LoginPage() {
       });
 
       setToken(response.access_token);
-      setStoredAccount({
-        id: response.id,
-        email: response.email || "admin",
-        plan: response.plan || "premium",
-        is_admin: true,
-      });
-      
+
       login({
         id: response.id!,
         email: response.email || "admin",
         plan: response.plan || "premium",
         is_admin: true,
+        role: "admin",
       });
 
       router.push("/admin");
@@ -297,6 +292,16 @@ export default function LoginPage() {
                   className="text-primary hover:underline font-medium"
                 >
                   Registrate
+                </button>
+              </p>
+
+              <p className="text-center text-sm text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => router.push("/recuperar")}
+                  className="text-primary hover:underline font-medium"
+                >
+                  Olvidaste tu contrasena?
                 </button>
               </p>
             </form>
@@ -451,20 +456,27 @@ export default function LoginPage() {
           {mode === "register" && registerSuccess && (
             <div className="flex flex-col items-center gap-4 py-4">
               <div className="w-14 h-14 rounded-full bg-primary/15 flex items-center justify-center">
-                <Check size={28} className="text-primary" />
+                <Mail size={28} className="text-primary" />
               </div>
               <div className="text-center">
-                <h3 className="text-lg font-semibold text-foreground">Cuenta creada</h3>
+                <h3 className="text-lg font-semibold text-foreground">Verifica tu email</h3>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Tu cuenta fue creada con el plan{" "}
-                  <span className="text-foreground font-medium capitalize">{selectedPlan}</span>.
-                  Ya podes iniciar sesion.
+                  Te enviamos un email a{" "}
+                  <span className="text-foreground font-medium">{regEmail}</span> para verificar tu
+                  cuenta. No podes iniciar sesion hasta verificarlo.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => switchMode("login")}
+                onClick={() => router.push(`/verificar?email=${encodeURIComponent(regEmail)}`)}
                 className="w-full py-3 bg-primary text-primary-foreground font-semibold rounded-lg hover:bg-primary/90 transition-colors"
+              >
+                Verificar mi email
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("login")}
+                className="w-full py-3 bg-secondary text-secondary-foreground font-semibold rounded-lg hover:bg-secondary/80 transition-colors"
               >
                 Ir a iniciar sesion
               </button>

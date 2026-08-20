@@ -12,6 +12,8 @@ export interface AuthAccount {
   email: string;
   plan: "basico" | "estandar" | "premium";
   is_admin: boolean;
+  role?: "user" | "admin";
+  email_verified?: boolean;
 }
 
 export interface Profile {
@@ -106,6 +108,7 @@ export interface AuthResponse {
   token_type: string;
   id?: number;
   is_admin?: boolean;
+  role?: string;
   email?: string;
   plan?: "basico" | "estandar" | "premium";
   user?: User;

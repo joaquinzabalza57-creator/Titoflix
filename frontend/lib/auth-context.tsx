@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
-import { apiRequest, getStoredAccount, getSelectedProfile, setStoredAccount, setSelectedProfile, logout as logoutApi, isAuthenticated as isAuthenticatedApi } from "./api";
-import type { AuthAccount, Profile } from "./types";
+import { restoreSession, getSelectedProfile, setSelectedProfile, setOnSessionExpired, logout as logoutApi, getToken } from "./api";
+import type { AuthAccount } from "./types";
 
 interface AuthContextType {
   account: AuthAccount | null;
@@ -23,29 +23,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshAccount = useCallback(async () => {
-    if (!isAuthenticatedApi()) {
-      setAccount(null);
-      setProfile(null);
-      setIsLoading(false);
-      return;
-    }
-
     try {
-      const currentAccount = await apiRequest<AuthAccount>("/auth/me");
-      setAccount(currentAccount);
-      setStoredAccount({
-        id: currentAccount.id,
-        email: currentAccount.email,
-        plan: currentAccount.plan,
-        is_admin: currentAccount.is_admin,
-      });
-      
-      const storedProfile = getSelectedProfile();
-      if (storedProfile) {
-        setProfile(storedProfile);
+      const currentAccount = await restoreSession();
+      if (currentAccount) {
+        setAccount(currentAccount);
+        const storedProfile = getSelectedProfile();
+        if (storedProfile) {
+          setProfile(storedProfile);
+        }
+      } else {
+        setAccount(null);
+        setProfile(null);
       }
     } catch {
-      logoutApi();
       setAccount(null);
       setProfile(null);
     } finally {
@@ -54,29 +44,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    // Initialize from localStorage
-    const storedAccount = getStoredAccount();
-    const storedProfile = getSelectedProfile();
-    
-    if (storedAccount && isAuthenticatedApi()) {
-      setAccount(storedAccount as AuthAccount);
-      if (storedProfile) {
-        setProfile(storedProfile);
-      }
-    }
-    
-    // Refresh account data from server
+    // Restore the session from the HttpOnly refresh cookie (never localStorage).
     refreshAccount();
+    // Clear local state when a silent refresh fails mid-request.
+    setOnSessionExpired(() => {
+      setAccount(null);
+      setProfile(null);
+    });
+    return () => setOnSessionExpired(null);
   }, [refreshAccount]);
 
   const login = useCallback((newAccount: AuthAccount) => {
     setAccount(newAccount);
-    setStoredAccount({
-      id: newAccount.id,
-      email: newAccount.email,
-      plan: newAccount.plan,
-      is_admin: newAccount.is_admin,
-    });
   }, []);
 
   const selectProfile = useCallback((newProfile: { id: number; nombre: string; avatar?: string | null }) => {
@@ -85,9 +64,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    logoutApi();
-    setAccount(null);
-    setProfile(null);
+    void logoutApi().then(() => {
+      setAccount(null);
+      setProfile(null);
+    });
   }, []);
 
   return (
@@ -95,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         account,
         profile,
-        isAuthenticated: isAuthenticatedApi() && !!account,
+        isAuthenticated: !!getToken() && !!account,
         isLoading,
         login,
         selectProfile,

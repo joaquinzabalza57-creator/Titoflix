@@ -8,6 +8,7 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
     APP_NAME: str = "Titoflix API"              # Nombre de la aplicación
+    APP_URL: str = "http://localhost:3000"      # URL pública de la app (para links en emails)
     ENVIRONMENT: str = "development"
 
     DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/titoflix"  # URL de conexión

@@ -12,7 +12,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def cookie(response: Response, token: str) -> None:
     response.set_cookie(settings.REFRESH_COOKIE_NAME, token, httponly=True, secure=settings.COOKIE_SECURE, samesite="lax", max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400, path="/api/v1/auth")
 def payload(account: Cuenta, access: str) -> TokenSchema:
-    return TokenSchema(access_token=access, id=account.id, is_admin=account.is_admin, email=account.email, plan=account.plan)
+    return TokenSchema(access_token=access, id=account.id, is_admin=account.role == "admin", role=account.role, email=account.email, plan=account.plan)
 
 @router.post("/register", status_code=202)
 def register(data: RegisterSchema, db: Session = Depends(get_db)):
@@ -33,6 +33,9 @@ def logout(response: Response, request: Request, db: Session = Depends(get_db)):
 @router.post("/logout-all", status_code=204)
 def logout_all(response: Response, current: Cuenta = Depends(get_current_user_from_swagger), db: Session = Depends(get_db)):
     AuthService(db).revoke_all(current.id); response.delete_cookie(settings.REFRESH_COOKIE_NAME, path="/api/v1/auth")
+@router.post("/sessions/{session_id}/revoke", status_code=204)
+def revoke_session(session_id: str, current: Cuenta = Depends(get_current_user_from_swagger), db: Session = Depends(get_db)):
+    AuthService(db).revoke_session(current.id, session_id)
 @router.get("/sessions", response_model=list[SessionSchema])
 def sessions(request: Request, current: Cuenta = Depends(get_current_user_from_swagger), db: Session = Depends(get_db)):
     return AuthService(db).sessions(current.id, request.cookies.get(settings.REFRESH_COOKIE_NAME))
@@ -46,4 +49,4 @@ def forgot(data: ForgotPasswordSchema, db: Session = Depends(get_db)): AuthServi
 def reset(data: ResetPasswordSchema, db: Session = Depends(get_db)): AuthService(db).reset(data.token, data.password)
 @router.get("/me", response_model=AuthAccountSchema)
 def me(current: Cuenta = Depends(get_current_user_from_swagger)):
-    return AuthAccountSchema(id=current.id, email=current.email, plan=current.plan, is_admin=current.is_admin, email_verified=current.email_verified)
+    return AuthAccountSchema(id=current.id, email=current.email, plan=current.plan, role=current.role, is_admin=current.role == "admin", email_verified=current.email_verified)

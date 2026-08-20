@@ -17,6 +17,7 @@ class TokenSchema(BaseModel):
     token_type: str = "bearer"
     id: int | None = None
     is_admin: bool = False
+    role: str | None = None
     email: str | None = None
     plan: str | None = None
 
@@ -45,6 +46,7 @@ class AuthAccountSchema(BaseModel):
     id: int
     email: str
     plan: str
+    role: str = "user"
     is_admin: bool
     email_verified: bool = True
 

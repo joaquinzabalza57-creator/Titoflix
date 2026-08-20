@@ -43,7 +43,7 @@ def get_optional_current_user_from_swagger(
 
 
 def require_admin(current_user: Cuenta = Depends(get_current_user_from_swagger)) -> Cuenta:
-    if not current_user.is_admin:
+    if current_user.role != "admin":
         raise ForbiddenError("Solo una cuenta admin puede realizar esta accion")
     return current_user
 

@@ -4,6 +4,37 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
 const DIRECT_API_BASE_URL = process.env.NEXT_PUBLIC_DIRECT_API_URL || "/api/v1";
 const BACKEND_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "";
 
+// Access token lives in memory only (never in localStorage). A page reload
+// restores the session via /auth/refresh using the HttpOnly cookie.
+let accessToken: string | null = null;
+let refreshInFlight: Promise<boolean> | null = null;
+let onSessionExpiredHandler: (() => void) | null = null;
+
+export function setOnSessionExpired(handler: (() => void) | null): void {
+  onSessionExpiredHandler = handler;
+}
+
+async function refreshAccessToken(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(getApiUrl("/auth/refresh"), { method: "POST" });
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => null);
+      if (data && typeof data.access_token === "string" && data.access_token) {
+        accessToken = data.access_token;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
 export class ApiError extends Error {
   status: number;
   data: unknown;
@@ -84,10 +115,9 @@ export function getAssetUrl(path: string | null | undefined): string | null {
 
 export function getAuthHeaders(): HeadersInit {
   if (typeof window === "undefined") return {};
-  const token = localStorage.getItem("titoflix_token");
-  if (!token) return {};
+  if (!accessToken) return {};
   return {
-    Authorization: `Bearer ${token}`,
+    Authorization: `Bearer ${accessToken}`,
   };
 }
 
@@ -104,14 +134,19 @@ export async function apiRequest<T>(
   const url = hasVideoUpload ? getUploadApiUrl(path) : getApiUrl(path);
   const videoUploadSize = hasVideoUpload ? getVideoUploadSize(options.body) : 0;
   const hasBody = options.body !== undefined && options.body !== null;
-  const headers: HeadersInit = {
-    ...getAuthHeaders(),
-    ...options.headers,
-  };
+  const isAuthEndpoint = path.startsWith("/auth/");
 
-  if (hasBody && !isFormData) {
-    (headers as Record<string, string>)["Content-Type"] = "application/json";
-  }
+  const buildHeaders = (): HeadersInit => {
+    const headers: HeadersInit = {
+      ...getAuthHeaders(),
+      ...options.headers,
+    };
+
+    if (hasBody && !isFormData) {
+      (headers as Record<string, string>)["Content-Type"] = "application/json";
+    }
+    return headers;
+  };
 
   // Client-side check to avoid sending large non-video uploads.
   if (hasBody) {
@@ -153,7 +188,7 @@ export async function apiRequest<T>(
   try {
     response = await fetch(url, {
       ...options,
-      headers,
+      headers: buildHeaders(),
     });
   } catch {
     if (hasVideoUpload && isDirectUploadUrl(url, path) && videoUploadSize > 95 * 1024 * 1024) {
@@ -162,6 +197,21 @@ export async function apiRequest<T>(
       );
     }
     throw new Error("No se pudo conectar con el backend. Verifica que Docker esté corriendo y que la app esté configurada para usar la IP del servidor.");
+  }
+
+  // Silent refresh: if the access token expired, rotate it once with the
+  // refresh cookie and retry the original request.
+  if (response.status === 401 && !isAuthEndpoint) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      try {
+        response = await fetch(url, { ...options, headers: buildHeaders() });
+      } catch {
+        // Network failure during the retry: keep the original 401 response.
+      }
+    } else {
+      onSessionExpiredHandler?.();
+    }
   }
 
   if (!response.ok) {
@@ -197,9 +247,18 @@ export async function apiRequest<T>(
 }
 
 export async function downloadFile(path: string, fallbackFilename = "titoflix-video"): Promise<void> {
-  const response = await fetch(getApiUrl(path), {
+  let response = await fetch(getApiUrl(path), {
     headers: getAuthHeaders(),
   });
+
+  if (response.status === 401) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      response = await fetch(getApiUrl(path), { headers: getAuthHeaders() });
+    } else {
+      onSessionExpiredHandler?.();
+    }
+  }
 
   if (!response.ok) {
     const contentType = response.headers.get("content-type") || "";
@@ -251,21 +310,19 @@ export type StoredAccount = {
 };
 
 export function isAuthenticated(): boolean {
-  if (typeof window === "undefined") return false;
-  return !!localStorage.getItem("titoflix_token");
+  return !!accessToken;
 }
 
 export function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("titoflix_token");
+  return accessToken;
 }
 
-export function setToken(token: string): void {
-  localStorage.setItem("titoflix_token", token);
+export function setToken(token: string | null): void {
+  accessToken = token;
 }
 
 export function removeToken(): void {
-  localStorage.removeItem("titoflix_token");
+  accessToken = null;
 }
 
 export function getStoredAccount(): StoredAccount | null {
@@ -280,6 +337,17 @@ export function setStoredAccount(account: StoredAccount): void {
 
 export function removeStoredAccount(): void {
   localStorage.removeItem("titoflix_account");
+}
+
+export async function restoreSession(): Promise<import("@/lib/types").AuthAccount | null> {
+  if (typeof window === "undefined") return null;
+  const refreshed = await refreshAccessToken();
+  if (!refreshed) return null;
+  try {
+    return await apiRequest<import("@/lib/types").AuthAccount>("/auth/me");
+  } catch {
+    return null;
+  }
 }
 
 // Profile
@@ -303,10 +371,14 @@ export function removeSelectedProfile(): void {
   localStorage.removeItem("titoflix_profile");
 }
 
-export function logout(): void {
-  removeToken();
-  removeStoredAccount();
+export async function logout(): Promise<void> {
+  accessToken = null;
   removeSelectedProfile();
+  try {
+    await fetch(getApiUrl("/auth/logout"), { method: "POST" });
+  } catch {
+    // Best effort: the HttpOnly refresh cookie may already be gone.
+  }
 }
 
 // ─── HU5: Content search with filters ───────────────────────────────────────
