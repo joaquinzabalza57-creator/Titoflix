@@ -13,3 +13,15 @@ La app queda en `http://localhost:3000` y Mailpit sólo local en `http://localho
 - **Reintentos**: Dramatiq reintenta un job hasta 3 veces con backoff. Al reiniciar la API o el worker, los jobs que quedaron en `PROCESSING` (crash a mitad de transcodificación) vuelven a `QUEUED` y se reprocesan. Un job `READY` nunca se reprocesa.
 - **Calidades**: por defecto se generan **FHD y QHD**. El 4K se genera sólo si `MEDIA_ENABLE_4K=true` y el original lo permite (experimental; el cómputo por video sube mucho).
 - **Política de retención de originales**: el original se conserva en MinIO bajo `media/<carpeta>/*-original` para permitir reprocesamiento. Se pueden limpiar los originales de jobs `READY` con más de `MEDIA_ORIGINAL_RETENTION_DAYS` días (por defecto 30). No hay tarea programada en Docker: la limpieza es manual/script; no borrar originales de jobs `QUEUED/PROCESSING/FAILED`.
+
+## HLS adaptativo (Fase C)
+
+- **Generación HLS**: al procesar un video se genera un paquete HLS con fMP4 (cmaf). La ladder de renditiones se adapta a la resolución del original:
+  - Original ≤ 720p → 360p + 720p
+  - Original ≤ 1080p → 360p + 720p + 1080p
+  - Original > 1080p → 360p + 720p + 1080p (capped)
+- **Archivos generados** (bajo `media/<carpeta>/hls/`): `master.m3u8`, `<quality>/index.m3u8`, `<quality>/init.mp4`, `<quality>/seg_NNNNN.m4s`, `poster.webp` (miniatura del primer frame).
+- **Auth HLS**: los playlists y segmentos se sirven con token JWT temporal (TTL configurable con `MEDIA_HLS_TOKEN_MINUTES`, default 720 min). El token contiene `resource_type`, `resource_id`, `quality` y `action=hls`. El backend reescribe los URIs de los playlists para que apunten a la API con el token incluido, y sirve los segmentos como proxy streaming desde MinIO.
+- **Playback**: el endpoint `/playback` devuelve `hls_url` cuando el contenido tiene `hls_storage_key`. El frontend usa hls.js (o HLS nativo en Safari/iOS) con selector de calidad in-player (360p / 720p / 1080p / Auto).
+- **Traffico**: el tráfico HLS pasa íntegramente por el gateway (`localhost:3000` → `/api/v1/.../hls/...`). No se expone MinIO externamente. Los segmentos se sirven con `Cache-Control: private, max-age=300`.
+- **Migración**: `20260820_02_hls_storage` agrega `hls_storage_key` (nullable) a `contenidos` y `episodios`. Videos procesados antes de Fase C siguen sirviéndose por `/stream` (MP4 directo). El `hls_url` solo aparece para contenido transcodificado después de la migración.
