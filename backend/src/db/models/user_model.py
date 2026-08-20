@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -13,6 +13,9 @@ class Cuenta(Base):                                           # Modelo de datos 
     password_hash = Column(String, nullable=False)
     plan = Column(String, nullable=False)                     # Tipo de plan suscrito (ej. básico, premium)
     is_admin = Column(Boolean, default=False, nullable=False)  # Permite administrar catálogo sin perfil
+    role = Column(String, nullable=False, default="user", server_default="user")
+    email_verified = Column(Boolean, nullable=False, default=False, server_default="false")
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
     fecha_alta = Column(DateTime, server_default=func.now())  # Fecha y hora de creación automática
 
     perfiles = relationship(                                  # Relación 1:N con Perfil
@@ -20,6 +23,32 @@ class Cuenta(Base):                                           # Modelo de datos 
         back_populates="cuenta",
         cascade="all, delete-orphan",                         # Borrado en cascada al eliminar cuenta
     )
+    sessions = relationship("UserSession", back_populates="cuenta", cascade="all, delete-orphan")
+    email_tokens = relationship("EmailToken", back_populates="cuenta", cascade="all, delete-orphan")
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    id = Column(String(36), primary_key=True)
+    cuenta_id = Column(Integer, ForeignKey("cuentas.id", ondelete="CASCADE"), nullable=False, index=True)
+    refresh_token_hash = Column(String(64), unique=True, nullable=False)
+    device_name = Column(String(160), nullable=False, default="Unknown device")
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+    last_used_at = Column(DateTime, server_default=func.now(), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    cuenta = relationship("Cuenta", back_populates="sessions")
+
+class EmailToken(Base):
+    __tablename__ = "email_tokens"
+    id = Column(String(36), primary_key=True)
+    cuenta_id = Column(Integer, ForeignKey("cuentas.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False)
+    purpose = Column(String(32), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+    cuenta = relationship("Cuenta", back_populates="email_tokens")
+    __table_args__ = (Index("ix_email_tokens_account_purpose", "cuenta_id", "purpose"),)
 
 
 class Perfil(Base):                                           # Modelo de datos para Perfil

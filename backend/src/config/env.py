@@ -8,16 +8,23 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
     APP_NAME: str = "Titoflix API"              # Nombre de la aplicación
-    ENVIRONMENT: str = "production"            # Entorno (development, production, etc.)
+    ENVIRONMENT: str = "development"
 
     DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/titoflix"  # URL de conexión
 
     HOST: str = "127.0.0.1"                  # Host local donde escucha Uvicorn
     PORT: int = 8000                         # Puerto donde corre la app
 
-    JWT_SECRET: str = "cambiame-en-produccion"   # Se sobrescribe desde variables de entorno o backend/.env
+    JWT_SECRET: str = ""
     JWT_ALGORITHM: str = "HS256"                # Algoritmo de encriptación para JWT
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60       # Tiempo de expiración del token (en minutos)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+    REFRESH_COOKIE_NAME: str = "titoflix_refresh"
+    COOKIE_SECURE: bool = False
+    REDIS_URL: str = "redis://redis:6379/0"
+    SMTP_HOST: str = "mailpit"
+    SMTP_PORT: int = 1025
+    MAIL_FROM: str = "Titoflix <noreply@localhost>"
     S3_ENDPOINT_URL: str = "http://localhost:9000"
     S3_PUBLIC_ENDPOINT_URL: str = "http://localhost:9000"
     S3_ACCESS_KEY: str = "titoflix"
@@ -27,8 +34,8 @@ class Settings(BaseSettings):
     S3_MEDIA_PREFIX: str = "media"
     S3_ASSETS_PREFIX: str = "assets"
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
-    ADMIN_USERNAME: str = "titoflix-admin"
-    ADMIN_PASSWORD: str = "admin1234"
+    ADMIN_EMAIL: str = ""
+    ADMIN_PASSWORD: str = ""
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
@@ -39,3 +46,9 @@ class Settings(BaseSettings):
 #JWT significa JSON Web Token. Es una forma de identificar usuarios de manera segura en aplicaciones
 
 settings = Settings()                           # Crea una instancia con todas las configuraciones cargadas
+
+def validate_runtime_settings() -> None:
+    if settings.ENVIRONMENT != "development" and settings.JWT_SECRET in {"", "cambiame-en-produccion", "change-me"}:
+        raise RuntimeError("JWT_SECRET debe configurarse fuera de development")
+    if settings.ENVIRONMENT != "development" and not settings.COOKIE_SECURE:
+        raise RuntimeError("COOKIE_SECURE debe ser true fuera de development")

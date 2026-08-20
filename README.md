@@ -1,5 +1,7 @@
 # Titoflix
 
+Para el flujo privado V2, consultar [docs/V2_OPERATIONS.md](docs/V2_OPERATIONS.md).
+
 Aplicacion de streaming tipo Netflix con frontend Next.js, backend FastAPI, PostgreSQL y MinIO/S3 para videos, portadas, miniaturas y avatars.
 
 El stack esta pensado para correr con Docker. El frontend sirve la app en `:3000` y tambien proxyea `/api/v1/*` al backend, lo que permite usar la misma URL local o de Cloudflare Tunnel para la UI y la API.

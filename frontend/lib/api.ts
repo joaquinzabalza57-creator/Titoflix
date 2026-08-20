@@ -236,7 +236,7 @@ function getFilenameFromDisposition(disposition: string | null): string | null {
 
 // Registration
 export async function register(email: string, password: string, plan: "basico" | "estandar" | "premium"): Promise<void> {
-  await apiRequest("/cuentas/", {
+  await apiRequest("/auth/register", {
     method: "POST",
     body: JSON.stringify({ email, password, plan }),
   });

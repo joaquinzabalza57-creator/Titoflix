@@ -6,3 +6,4 @@ backend/storage/
 .env
 .next/
 node_modules/
+data/

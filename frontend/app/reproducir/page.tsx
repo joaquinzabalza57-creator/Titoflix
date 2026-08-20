@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useCallback } from "react";
+import Hls from "hls.js";
 import { useSearchParams, useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -25,6 +26,13 @@ function ReproducirContent() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastReportedRef = useRef<number>(-REPORT_INTERVAL_SECONDS);
   const reportedTerminadoRef = useRef(false);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !streamUrl || !streamUrl.includes(".m3u8") || video.canPlayType("application/vnd.apple.mpegurl") || !Hls.isSupported()) return;
+    const hls = new Hls({ enableWorker: true });
+    hls.loadSource(streamUrl); hls.attachMedia(video);
+    return () => hls.destroy();
+  }, [streamUrl]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -171,7 +179,7 @@ function ReproducirContent() {
       <video
         ref={videoRef}
         className="w-full h-full object-contain"
-        src={streamUrl}
+        src={streamUrl.includes(".m3u8") ? undefined : streamUrl}
         controls
         autoPlay
         playsInline

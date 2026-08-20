@@ -11,3 +11,5 @@ alembic==1.13.3
 psycopg2-binary==2.9.10
 python-multipart==0.0.12
 boto3==1.35.52
+dramatiq[redis]==1.17.1
+redis==5.2.1

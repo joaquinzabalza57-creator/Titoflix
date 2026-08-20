@@ -1,6 +1,8 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
+import Hls from "hls.js";
+import { useEffect, useRef } from "react";
 
 interface VideoPlayerProps {
   streamUrl: string;
@@ -9,6 +11,13 @@ interface VideoPlayerProps {
 }
 
 export function VideoPlayer({ streamUrl, title, onBack }: VideoPlayerProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !streamUrl.includes(".m3u8") || video.canPlayType("application/vnd.apple.mpegurl") || !Hls.isSupported()) return;
+    const hls = new Hls(); hls.loadSource(streamUrl); hls.attachMedia(video);
+    return () => hls.destroy();
+  }, [streamUrl]);
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col">
       {/* Header */}
@@ -27,8 +36,9 @@ export function VideoPlayer({ streamUrl, title, onBack }: VideoPlayerProps) {
 
       {/* Video */}
       <video
+        ref={videoRef}
         className="w-full h-full object-contain"
-        src={streamUrl}
+        src={streamUrl.includes(".m3u8") ? undefined : streamUrl}
         controls
         autoPlay
         playsInline

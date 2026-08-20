@@ -1,10 +1,8 @@
-import time
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.config import settings
-from src.db import create_tables
+from src.config import settings, validate_runtime_settings
 from src.middlewares import app_error_handler
 from src.routers import asset_router, auth_router, product_router, user_router
 from src.utils.errors import AppError
@@ -38,14 +36,7 @@ app.include_router(product_router.router, prefix=API_PREFIX)
 
 @app.on_event("startup")
 def startup():
-    for attempt in range(1, 11):
-        try:
-            create_tables()
-            return
-        except Exception:
-            if attempt == 10:
-                raise
-            time.sleep(2)
+    validate_runtime_settings()
 
 
 @app.get("/health")

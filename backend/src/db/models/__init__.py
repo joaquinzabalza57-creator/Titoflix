@@ -1,4 +1,4 @@
-from src.db.models.user_model import Cuenta, Perfil          # Modelos de usuario
+from src.db.models.user_model import Cuenta, Perfil, UserSession, EmailToken
 from src.db.models.product_model import (                    # Modelos de producto
     Calificacion,                                            # Modelo de calificación
     Contenido,                                               # Modelo de contenido
@@ -15,6 +15,7 @@ from src.db.models.product_model import (                    # Modelos de produc
 __all__ = [
     "Cuenta",                                                # Exporta modelo Cuenta
     "Perfil",                                                # Exporta modelo Perfil
+    "UserSession", "EmailToken",
     "Genero",                                                # Exporta modelo Género
     "Contenido",                                             # Exporta modelo Contenido
     "Descarga",

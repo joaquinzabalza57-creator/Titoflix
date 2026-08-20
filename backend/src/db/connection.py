@@ -20,16 +20,8 @@ def get_db():
 
 
 def create_tables():
-    """Crea todas las tablas en la BD y agrega columnas nuevas en bases existentes."""
+    """Compatibility helper for local test fixtures only; Alembic owns runtime schema."""
     Base.metadata.create_all(bind=engine)
-    ensure_account_admin_column()
-    ensure_profile_pin_lock_columns()
-    ensure_storage_media_columns()
-    ensure_asset_media_columns()
-    ensure_duration_columns_are_float()
-    ensure_video_variant_quality_values()
-    ensure_default_admin_account()
-    print("Tablas creadas exitosamente")
 
 
 def ensure_account_admin_column():
