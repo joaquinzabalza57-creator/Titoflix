@@ -86,12 +86,13 @@ goto pausemenu
 
 :tunnel-start
 call :docker || goto pausemenu
-findstr /C:"CLOUDFLARE_TUNNEL_TOKEN=" .env | findstr /V "CLOUDFLARE_TUNNEL_TOKEN= " >nul 2>nul
-if errorlevel 1 (
+for /f "tokens=1,* delims==" %%a in ('findstr /B "CLOUDFLARE_TUNNEL_TOKEN=" .env 2^>nul') do set "cfcheck=%%b"
+if "%cfcheck%"=="" (
   echo No hay CLOUDFLARE_TUNNEL_TOKEN configurado en .env.
   echo Ejecuta la opcion 11 para configurarlo primero.
   goto pausemenu
 )
+set "cfcheck="
 echo Iniciando Cloudflare Tunnel...
 docker compose -f docker-compose.yml -f docker-compose.test.yml up -d tunnel
 echo Tunnel iniciado. Verifica en Cloudflare Dashboard > Tunnels.
