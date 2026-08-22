@@ -6,6 +6,10 @@ import { BrandLogo } from "./BrandLogo";
 import { apiRequest, getAssetUrl, getBackendUrl, logout, MAX_UPLOAD_SIZE, getReporteVisualizacion, getMediaJob, listMediaJobs, retryMediaJob, type ReporteVisualizacion, type MediaJob } from "@/lib/api";
 import type { AuthAccount, Contenido, Episodio, Genero, PlaybackResponse, Temporada, VideoVariant } from "@/lib/types";
 import { AdminCrearTab } from "@/components/AdminCrearTab";
+import { AdminModificarTab } from "@/components/AdminModificarTab";
+import { AdminEliminarTab } from "@/components/AdminEliminarTab";
+import { AdminReportesTab } from "@/components/AdminReportesTab";
+import { AdminPermisosTab } from "@/components/AdminPermisosTab";
 
 interface AdminDashboardProps {
   account: AuthAccount;
@@ -918,444 +922,119 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
         </section>
 
         {activeTab === "modificar" && (
-          <section className="grid gap-4 lg:grid-cols-2">
-            <AdminPanel title="Modificar contenido">
-              <select
-                className="admin-input"
-                value={updateContenidoId}
-                onChange={(event) => setUpdateContenidoId(event.target.value)}
-              >
-                  <option value="">Contenido</option>
-                  {contenidos.map((contenido) => (
-                    <option key={contenido.id} value={contenido.id}>
-                      {contenido.id} - {contenido.titulo}
-                    </option>
-                  ))}
-                </select>
-              {!selectedUpdateContenido ? (
-                <p className="mt-3 rounded-md border border-border bg-secondary/40 px-4 py-4 text-sm text-muted-foreground">
-                  Elegí una película o serie para cargar sus datos actuales.
-                </p>
-              ) : (
-                <form key={selectedUpdateContenido.id} onSubmit={handleContenidoUpdate} className="mt-3 grid gap-3">
-                  <div className="rounded-md border border-border bg-secondary/50 px-3 py-2 text-sm text-muted-foreground">
-                    Tipo:{" "}
-                    <span className="font-semibold text-foreground">
-                      {selectedUpdateContenido.tipo === "pelicula" ? "Película" : "Serie"}
-                    </span>
-                  </div>
-                  <input
-                    name="titulo"
-                    placeholder="Titulo"
-                    className="admin-input"
-                    defaultValue={selectedUpdateContenido.titulo}
-                    required
-                  />
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <input
-                      name="anio"
-                      type="number"
-                      min="1900"
-                      placeholder="Anio"
-                      className="admin-input"
-                      defaultValue={selectedUpdateContenido.anio ?? ""}
-                      required
-                    />
-                    <select
-                      name="clasificacion_edad"
-                      className="admin-input"
-                      defaultValue={selectedUpdateContenido.clasificacion_edad || selectedUpdateContenido.clasificacion || "ATP"}
-                      required
-                    >
-                      <option value="ATP">ATP</option>
-                      <option value="+13">+13</option>
-                      <option value="+16">+16</option>
-                      <option value="+18">+18</option>
-                    </select>
-                  </div>
-                  {selectedUpdateContenido.tipo === "pelicula" && (
-                    <>
-                      <FilePicker
-                        id={`update-contenido-video-${selectedUpdateContenido.id}`}
-                        name="video"
-                        label="Reemplazar video de la película"
-                        fileName={updateContenidoVideoName}
-                        onChange={setUpdateContenidoVideoName}
-                      />
-                      <p className="rounded-md border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
-                        Si no elegis un archivo nuevo, se conserva el video actual. Si lo reemplazas, subi la calidad maxima disponible y se regeneran las variantes.
-                      </p>
-                    </>
-                  )}
-                  <FilePicker
-                    id={`update-contenido-portada-${selectedUpdateContenido.id}`}
-                    name="portada"
-                    label="Reemplazar portada"
-                    fileName={updateContenidoPortadaName}
-                    onChange={setUpdateContenidoPortadaName}
-                    accept="image/*"
-                    hint="Si no elegis una imagen nueva, se conserva la portada actual"
-                  />
-                  {getAssetUrl(selectedUpdateContenido.portada_url) && (
-                    <img
-                      src={getAssetUrl(selectedUpdateContenido.portada_url) || ""}
-                      alt=""
-                      className="h-32 w-24 rounded-md object-cover"
-                    />
-                  )}
-                  <textarea
-                    name="descripcion"
-                    placeholder="Descripcion"
-                    className="admin-input min-h-24"
-                    defaultValue={selectedUpdateContenido.descripcion || ""}
-                  />
-                  <GenrePicker
-                    generos={generos}
-                    selectedGeneroIds={selectedUpdateContenido.generos?.map((genero) => genero.id)}
-                  />
-                  {selectedUpdateContenido.tipo === "serie" && (
-                    <p className="rounded-md border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
-                      Las series no tienen duración ni video directo. El archivo de video se cambia desde sus episodios.
-                    </p>
-                  )}
-                  <button className="admin-button w-fit" type="submit">Guardar contenido</button>
-                </form>
-              )}
-            </AdminPanel>
-
-            <AdminPanel title="Modificar temporada">
-              <form onSubmit={handleTemporadaUpdate} className="grid gap-3">
-                <select
-                  className="admin-input"
-                  value={selectedContenidoId}
-                  onChange={(event) => {
-                    setSelectedContenidoId(event.target.value);
-                    setSelectedTemporadaId("");
-                  }}
-                >
-                  <option value="">Elegir serie</option>
-                  {series.map((serie) => (
-                    <option key={serie.id} value={serie.id}>
-                      {serie.id} - {serie.titulo}
-                    </option>
-                  ))}
-                </select>
-                <select name="temporada_id" className="admin-input" required>
-                  <option value="">Temporada</option>
-                  {temporadas.map((temporada) => (
-                    <option key={temporada.id} value={temporada.id}>
-                      ID {temporada.id} - Temporada {temporada.numero}
-                    </option>
-                  ))}
-                </select>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <input name="numero" type="number" min="1" placeholder="Numero" className="admin-input" required />
-                  <input name="anio" type="number" min="1900" placeholder="Anio" className="admin-input" required />
-                </div>
-                <button className="admin-button w-fit" type="submit">Guardar temporada</button>
-              </form>
-            </AdminPanel>
-
-            <AdminPanel title="Modificar episodio">
-              <form onSubmit={handleEpisodioUpdate} className="grid gap-3">
-                <select
-                  className="admin-input"
-                  value={selectedContenidoId}
-                  onChange={(event) => {
-                    setSelectedContenidoId(event.target.value);
-                    setSelectedTemporadaId("");
-                  }}
-                >
-                  <option value="">Elegir serie</option>
-                  {series.map((serie) => (
-                    <option key={serie.id} value={serie.id}>
-                      {serie.id} - {serie.titulo}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="admin-input"
-                  value={selectedTemporadaId}
-                  onChange={(event) => setSelectedTemporadaId(event.target.value)}
-                >
-                  <option value="">Elegir temporada para cargar episodios</option>
-                  {temporadas.map((temporada) => (
-                    <option key={temporada.id} value={temporada.id}>
-                      Temporada {temporada.numero}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  name="episodio_id"
-                  className="admin-input"
-                  required
-                >
-                  <option value="">Episodio</option>
-                  {episodios.map((episodio) => (
-                    <option key={episodio.id} value={episodio.id}>
-                      ID {episodio.id} - E{episodio.numero} - {episodio.titulo}
-                    </option>
-                  ))}
-                </select>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <input name="numero" type="number" min="1" placeholder="Numero" className="admin-input" required />
-                </div>
-                <input name="titulo" placeholder="Titulo" className="admin-input" required />
-                <FilePicker
-                  id="update-episodio-video"
-                  name="video"
-                  label="Reemplazar video del episodio"
-                  fileName={updateEpisodioVideoName}
-                  onChange={setUpdateEpisodioVideoName}
-                />
-                <p className="rounded-md border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
-                  Si no elegis un archivo nuevo, se conserva el video actual. Si lo reemplazas, subi la calidad maxima disponible y se regeneran las variantes.
-                </p>
-                <button className="admin-button w-fit" type="submit">Guardar episodio</button>
-              </form>
-              <p className="mt-3 text-xs text-muted-foreground">
-                Para cargar episodios en esta lista, elegi una serie y temporada en cualquier selector de la consola.
-              </p>
-            </AdminPanel>
-          </section>
+          <AdminModificarTab
+            contenidos={contenidos}
+            generos={generos}
+            cuentas={cuentas}
+            temporadas={temporadas}
+            episodios={episodios}
+            selectedContenidoId={selectedContenidoId}
+            selectedTemporadaId={selectedTemporadaId}
+            episodeCreateContenidoId={episodeCreateContenidoId}
+            episodeCreateTemporadaId={episodeCreateTemporadaId}
+            episodeCreateTemporadas={episodeCreateTemporadas}
+            episodeBrowserContenidoId={episodeBrowserContenidoId}
+            episodeBrowserTemporadaId={episodeBrowserTemporadaId}
+            episodeBrowserTemporadas={episodeBrowserTemporadas}
+            episodeBrowserEpisodios={episodeBrowserEpisodios}
+            updateContenidoId={updateContenidoId}
+            selectedUpdateContenido={selectedUpdateContenido}
+            contenidoFormMessage={contenidoFormMessage}
+            episodioFormMessage={episodioFormMessage}
+            message={message}
+            loading={loading}
+            creatingContenido={creatingContenido}
+            creatingEpisodio={creatingEpisodio}
+            isRootAdmin={isRootAdmin}
+            series={series}
+            setContenidoFormMessage={setContenidoFormMessage}
+            setEpisodioFormMessage={setEpisodioFormMessage}
+            setMessage={setMessage}
+            setSelectedContenidoId={setSelectedContenidoId}
+            setSelectedTemporadaId={setSelectedTemporadaId}
+            setEpisodeCreateContenidoId={setEpisodeCreateContenidoId}
+            setEpisodeCreateTemporadaId={setEpisodeCreateTemporadaId}
+            setEpisodeCreateTemporadas={setEpisodeCreateTemporadas}
+            setEpisodeBrowserContenidoId={setEpisodeBrowserContenidoId}
+            setEpisodeBrowserTemporadaId={setEpisodeBrowserTemporadaId}
+            setEpisodeBrowserTemporadas={setEpisodeBrowserTemporadas}
+            setEpisodeBrowserEpisodios={setEpisodeBrowserEpisodios}
+            setUpdateContenidoId={setUpdateContenidoId}
+            setContenidoTipo={setContenidoTipo}
+            setContenidoVideoName={setContenidoVideoName}
+            setContenidoPortadaName={setContenidoPortadaName}
+            setUpdateContenidoVideoName={setUpdateContenidoVideoName}
+            setUpdateContenidoPortadaName={setUpdateContenidoPortadaName}
+            setEpisodioVideoName={setEpisodioVideoName}
+            setUpdateEpisodioVideoName={setUpdateEpisodioVideoName}
+            loadBaseData={loadBaseData}
+            handleLogout={handleLogout}
+            handleGeneroSubmit={handleGeneroSubmit}
+            handleContenidoSubmit={handleContenidoSubmit}
+            handleTemporadaSubmit={handleTemporadaSubmit}
+            handleEpisodioSubmit={handleEpisodioSubmit}
+            handleContenidoUpdate={handleContenidoUpdate}
+            handleTemporadaUpdate={handleTemporadaUpdate}
+            handleEpisodioUpdate={handleEpisodioUpdate}
+            handleDelete={handleDelete}
+            handleAdminPermissionChange={handleAdminPermissionChange}
+            handleAdminDeleteAccount={handleAdminDeleteAccount}
+            openPlayback={openPlayback}
+            openEpisodePlayback={openEpisodePlayback}
+            updateTestPlaybackQuality={updateTestPlaybackQuality}
+            testPlayback={testPlayback}
+            setTestPlayback={setTestPlayback}
+            loadReporte={loadReporte}
+            loadMediaJobs={loadMediaJobs}
+            handleRetryJob={handleRetryJob}
+            mediaJobs={mediaJobs}
+            retryingJobId={retryingJobId}
+            reporte={reporte}
+            reporteLoading={reporteLoading}
+            reporteAnio={reporteAnio}
+            reporteMes={reporteMes}
+            setReporteAnio={setReporteAnio}
+            setReporteMes={setReporteMes}
+            permissionSavingId={permissionSavingId}
+            accountDeletingId={accountDeletingId}
+            showOk={showOk}
+          />
         )}
 
         {activeTab === "eliminar" && (
-          <section className="grid gap-4 lg:grid-cols-2">
-            <AdminPanel title="Eliminar generos">
-              <DeleteList
-                items={generos.map((genero) => ({ id: genero.id, label: genero.nombre }))}
-                onDelete={(item) => handleDelete(`genero ${item.label}`, `/generos/${item.id}`)}
-              />
-            </AdminPanel>
-
-            <AdminPanel title="Eliminar contenidos">
-              <DeleteList
-                items={contenidos.map((contenido) => ({ id: contenido.id, label: `${contenido.titulo} (${contenido.tipo})` }))}
-                onDelete={(item) => handleDelete(`contenido ${item.label}`, `/contenidos/${item.id}`)}
-              />
-            </AdminPanel>
-
-            <AdminPanel title="Eliminar temporadas">
-              <DeleteList
-                items={temporadas.map((temporada) => ({ id: temporada.id, label: `Temporada ${temporada.numero}` }))}
-                onDelete={(item) =>
-                  handleDelete(`temporada ${item.label}`, `/temporadas/${item.id}`, () => {
-                    setTemporadas((current) => current.filter((temporada) => temporada.id !== item.id));
-                  })
-                }
-              />
-            </AdminPanel>
-
-            <AdminPanel title="Eliminar episodios">
-              <DeleteList
-                items={episodios.map((episodio) => ({ id: episodio.id, label: `E${episodio.numero} - ${episodio.titulo}` }))}
-                onDelete={(item) =>
-                  handleDelete(`episodio ${item.label}`, `/episodios/${item.id}`, () => {
-                    setEpisodios((current) => current.filter((episodio) => episodio.id !== item.id));
-                  })
-                }
-              />
-            </AdminPanel>
-          </section>
+          <AdminEliminarTab
+            generos={generos}
+            contenidos={contenidos}
+            temporadas={temporadas}
+            episodios={episodios}
+            handleDelete={handleDelete}
+            setTemporadas={setTemporadas}
+            setEpisodios={setEpisodios}
+          />
         )}
 
         {/* HU14: Tab de Reportes de Visualizacion */}
         {activeTab === "reportes" && (
-          <section className="grid gap-4">
-            <AdminPanel title="Reporte de visualizacion mensual">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-                <div className="grid gap-2">
-                  <label htmlFor="reporte-anio" className="text-xs font-medium text-muted-foreground">
-                    Anio
-                  </label>
-                  <input
-                    id="reporte-anio"
-                    type="number"
-                    min="2020"
-                    max={new Date().getFullYear()}
-                    value={reporteAnio}
-                    onChange={(e) => setReporteAnio(Number(e.target.value))}
-                    className="admin-input w-28"
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <label htmlFor="reporte-mes" className="text-xs font-medium text-muted-foreground">
-                    Mes
-                  </label>
-                  <select
-                    id="reporte-mes"
-                    value={reporteMes}
-                    onChange={(e) => setReporteMes(Number(e.target.value))}
-                    className="admin-input w-40"
-                  >
-                    {[
-                      "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-                      "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
-                    ].map((mes, i) => (
-                      <option key={i + 1} value={i + 1}>{mes}</option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  onClick={loadReporte}
-                  disabled={reporteLoading}
-                  className="admin-button"
-                >
-                  {reporteLoading ? <Loader2 size={18} className="animate-spin" /> : <BarChart3 size={18} />}
-                  {reporteLoading ? "Cargando..." : "Generar reporte"}
-                </button>
-              </div>
-
-              {reporte && (
-                <div className="mt-6 space-y-6">
-                  {/* Resumen general */}
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <div className="rounded-lg border border-border bg-secondary/50 p-4">
-                      <p className="text-xs text-muted-foreground">Total minutos vistos</p>
-                      <p className="text-2xl font-bold text-foreground">{reporte.total_minutos.toLocaleString()}</p>
-                    </div>
-                    <div className="rounded-lg border border-border bg-secondary/50 p-4">
-                      <p className="text-xs text-muted-foreground">Contenidos vistos</p>
-                      <p className="text-2xl font-bold text-foreground">{reporte.total_contenidos}</p>
-                    </div>
-                    <div className="rounded-lg border border-border bg-secondary/50 p-4">
-                      <p className="text-xs text-muted-foreground">Periodo</p>
-                      <p className="text-2xl font-bold text-foreground">
-                        {["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"][reporte.mes - 1]} {reporte.anio}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Desglose por genero */}
-                  {Object.keys(reporte.por_genero).length > 0 && (
-                    <div>
-                      <h3 className="mb-3 text-sm font-semibold text-foreground">Minutos por genero</h3>
-                      <div className="flex flex-wrap gap-2">
-                        {Object.entries(reporte.por_genero)
-                          .sort(([, a], [, b]) => b - a)
-                          .map(([genero, minutos]) => (
-                            <div key={genero} className="rounded-full bg-primary/15 px-3 py-1.5 text-xs">
-                              <span className="font-semibold text-primary">{genero}</span>
-                              <span className="ml-1 text-muted-foreground">{minutos.toLocaleString()} min</span>
-                            </div>
-                          ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Top 20 contenidos */}
-                  <div>
-                    <h3 className="mb-3 text-sm font-semibold text-foreground">
-                      Top {reporte.contenidos.length} contenidos mas vistos
-                    </h3>
-                    {reporte.contenidos.length === 0 ? (
-                      <div className="rounded-lg border border-border bg-secondary/40 px-4 py-8 text-center text-sm text-muted-foreground">
-                        No hay datos de visualizacion para este periodo.
-                      </div>
-                    ) : (
-                      <div className="max-h-96 overflow-y-auto pr-2">
-                        <div className="space-y-2">
-                          {reporte.contenidos.map((item, index) => (
-                            <div
-                              key={item.contenido_id}
-                              className="flex items-center gap-4 rounded-lg border border-border bg-secondary/50 px-4 py-3"
-                            >
-                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/20 text-sm font-bold text-primary">
-                                {index + 1}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  {item.tipo === "pelicula" ? <Film size={14} /> : <Tv size={14} />}
-                                  <span className="truncate font-medium text-foreground">{item.titulo}</span>
-                                </div>
-                                <div className="mt-0.5 flex flex-wrap gap-1">
-                                  {item.generos.map((g) => (
-                                    <span key={g} className="text-xs text-muted-foreground">{g}</span>
-                                  ))}
-                                </div>
-                              </div>
-                              <div className="text-right">
-                                <p className="text-sm font-semibold text-foreground">{item.minutos_vistos.toLocaleString()}</p>
-                                <p className="text-xs text-muted-foreground">minutos</p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {!reporte && !reporteLoading && (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  Selecciona un anio y mes, luego haz clic en &quot;Generar reporte&quot; para ver las estadisticas de visualizacion.
-                </p>
-              )}
-            </AdminPanel>
-          </section>
+          <AdminReportesTab
+            reporte={reporte}
+            reporteLoading={reporteLoading}
+            reporteAnio={reporteAnio}
+            reporteMes={reporteMes}
+            setReporteAnio={setReporteAnio}
+            setReporteMes={setReporteMes}
+            loadReporte={loadReporte}
+          />
         )}
 
         {activeTab === "permisos" && isRootAdmin && (
-          <section className="grid gap-4">
-            <AdminPanel title="Permisos de administrador">
-              <div className="grid gap-3">
-                {cuentas.map((cuenta) => {
-                  const isPrincipal = cuenta.id === ROOT_ADMIN_ID;
-                  const saving = permissionSavingId === cuenta.id;
-                  const deleting = accountDeletingId === cuenta.id;
-
-                  return (
-                    <div
-                      key={cuenta.id}
-                      className="flex flex-col gap-3 rounded-lg border border-border bg-secondary/45 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="truncate text-sm font-semibold text-foreground">{cuenta.email}</p>
-                          {cuenta.is_admin && (
-                            <span className="inline-flex items-center gap-1 rounded bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary">
-                              <ShieldCheck size={12} />
-                              Admin
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          ID {cuenta.id} - Plan {cuenta.plan}
-                          {isPrincipal ? " - Admin principal" : ""}
-                        </p>
-                      </div>
-
-                      <div className="flex shrink-0 flex-wrap items-center gap-3">
-                        <label className="flex items-center gap-2 text-sm font-medium text-foreground">
-                          {saving ? <Loader2 size={16} className="animate-spin text-muted-foreground" /> : null}
-                          <input
-                            type="checkbox"
-                            checked={cuenta.is_admin}
-                            disabled={saving || deleting || isPrincipal}
-                            onChange={(event) => handleAdminPermissionChange(cuenta, event.target.checked)}
-                            className="h-5 w-5 accent-[var(--primary)] disabled:opacity-50"
-                          />
-                          Puede administrar
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleAdminDeleteAccount(cuenta)}
-                          disabled={saving || deleting || isPrincipal}
-                          className="inline-flex items-center gap-2 rounded-md border border-primary/60 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
-                        >
-                          {deleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                          Eliminar cuenta
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </AdminPanel>
-          </section>
+          <AdminPermisosTab
+            cuentas={cuentas}
+            isRootAdmin={isRootAdmin}
+            handleAdminPermissionChange={handleAdminPermissionChange}
+            handleAdminDeleteAccount={handleAdminDeleteAccount}
+            permissionSavingId={permissionSavingId}
+            accountDeletingId={accountDeletingId}
+          />
         )}
 
         <AdminPanel title={`Contenido cargado (${contenidos.length})`}>
