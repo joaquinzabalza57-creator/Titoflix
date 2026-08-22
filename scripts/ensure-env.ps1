@@ -82,7 +82,8 @@ function Test-MissingOrPlaceholder {
 
 function New-JwtSecret {
     $bytes = New-Object byte[] 64
-    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+    $rng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new()
+    $rng.GetBytes($bytes)
     return [Convert]::ToBase64String($bytes)
 }
 
