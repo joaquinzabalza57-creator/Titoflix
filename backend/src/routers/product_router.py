@@ -341,8 +341,21 @@ def create_genero(
 
 
 @router.get("/generos", response_model=list[GeneroResponseDTO])
-def list_generos(db: Session = Depends(get_db)):
-    return GeneroService(db).list_all()
+def list_generos(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db)
+):
+    # Import pagination utility
+    from src.utils.pagination import paginate_query
+    
+    # Get the base query
+    query = GeneroService(db).list_all_query()
+    
+    # Apply pagination
+    paginated_result = paginate_query(query, page, page_size)
+    
+    return paginated_result.items
 
 
 @router.get("/generos/{genero_id}", response_model=GeneroResponseDTO)
@@ -371,11 +384,21 @@ def delete_genero(
 
 @router.get("/media/jobs", response_model=list[MediaJobResponseDTO])
 def list_media_jobs(
-    limit: int = Query(default=50, le=200),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
     _admin: Cuenta = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    return MediaJobService(db).list_recent(limit)
+    # Import pagination utility
+    from src.utils.pagination import paginate_query
+    
+    # Get the base query
+    query = MediaJobService(db).list_recent_query(limit=page_size)
+    
+    # Apply pagination
+    paginated_result = paginate_query(query, page, page_size)
+    
+    return paginated_result.items
 
 
 @router.get("/media/jobs/{job_id}", response_model=MediaJobResponseDTO)
@@ -433,9 +456,15 @@ def search_contenidos(
     genero: str | None = None,
     perfil_id: int | None = None,
     ordenar: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
-    return ContenidoService(db).search(
+    # Import pagination utility
+    from src.utils.pagination import paginate_query
+    
+    # Get the base query
+    query = ContenidoService(db).search_query(
         q=q,
         tipo=tipo,
         genero_id=genero_id,
@@ -443,11 +472,30 @@ def search_contenidos(
         perfil_id=perfil_id,
         ordenar=ordenar,
     )
+    
+    # Apply pagination
+    paginated_result = paginate_query(query, page, page_size)
+    
+    return paginated_result.items
 
 
 @router.get("/contenidos/top", response_model=list[ContenidoResponseDTO])
-def top_contenidos(genero: str | None = None, db: Session = Depends(get_db)):
-    return ContenidoService(db).top(genero=genero)
+def top_contenidos(
+    genero: str | None = None, 
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db)
+):
+    # Import pagination utility
+    from src.utils.pagination import paginate_query
+    
+    # Get the base query
+    query = ContenidoService(db).top_query(genero=genero)
+    
+    # Apply pagination
+    paginated_result = paginate_query(query, page, page_size)
+    
+    return paginated_result.items
 
 
 @router.get("/contenidos/{contenido_id}", response_model=ContenidoResponseDTO)

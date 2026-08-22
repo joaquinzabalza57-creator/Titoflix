@@ -239,6 +239,24 @@ class ContenidoService:
             ordenar=ordenar,
         )
         return to_contenido_response_list(contenidos)
+        
+    def search_query(self, q=None, tipo=None, genero_id=None, genero=None, perfil_id=None, ordenar=None):
+        clasificacion_edad = None
+        if perfil_id is not None:
+            perfil = self.perfil_repo.find_by_id(perfil_id)
+            if not perfil:
+                raise NotFoundError("Perfil no encontrado")
+            if perfil.es_infantil:
+                clasificacion_edad = "ATP"
+
+        return self.contenido_repo.search_query(
+            texto=q,
+            tipo=tipo,
+            genero_id=genero_id,
+            genero=genero,
+            clasificacion_edad=clasificacion_edad,
+            ordenar=ordenar,
+        )
 
     def update(self, contenido_id: int, dto: UpdateContenidoDTO) -> ContenidoResponseDTO:
         return self.update_with_video(contenido_id, dto, video_file=None)
@@ -326,6 +344,9 @@ class ContenidoService:
     def top(self, genero: str | None = None) -> list[ContenidoResponseDTO]:
         contenidos = self.contenido_repo.top(limit=10, genero=genero)
         return to_contenido_response_list(contenidos)
+        
+    def top_query(self, genero: str | None = None):
+        return self.contenido_repo.top_query(limit=10, genero=genero)
 
     def recommendations(self, perfil_id: int) -> list[ContenidoResponseDTO]:
         perfil = self.perfil_repo.find_by_id(perfil_id)

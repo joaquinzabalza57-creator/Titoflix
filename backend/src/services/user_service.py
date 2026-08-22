@@ -64,6 +64,9 @@ class CuentaService:                                            # Servicio para 
     def list_all(self) -> list[CuentaResponseDTO]:              # Obtiene listado de todas las cuentas
         cuentas = self.cuenta_repo.list_all()                   # Consulta todas las cuentas
         return to_cuenta_response_list(cuentas)                 # Retorna lista de respuestas mapeadas
+        
+    def list_users_query(self):
+        return self.cuenta_repo.list_all_query()
 
     def update(self, cuenta_id: int, dto: UpdateCuentaDTO) -> CuentaResponseDTO: # Actualiza datos de una cuenta
         fields = dto.model_dump(exclude_unset=True)             # Extrae solo los campos enviados

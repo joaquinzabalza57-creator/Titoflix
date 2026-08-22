@@ -50,9 +50,23 @@ def create_user(
 
 @router.get("", response_model=list[CuentaResponseDTO])
 @router.get("/", response_model=list[CuentaResponseDTO])
-def list_users(_admin: Cuenta = Depends(require_admin), db: Session = Depends(get_db)):
+def list_users(
+    _admin: Cuenta = Depends(require_admin), 
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db)
+):
     """Listar todas las cuentas de usuario."""
-    return CuentaService(db).list_all()
+    # Import pagination utility
+    from src.utils.pagination import paginate_query
+    
+    # Get the base query
+    query = CuentaService(db).list_users_query()
+    
+    # Apply pagination
+    paginated_result = paginate_query(query, page, page_size)
+    
+    return paginated_result.items
 
 
 @router.post("/perfiles", response_model=PerfilResponseDTO, status_code=status.HTTP_201_CREATED)
