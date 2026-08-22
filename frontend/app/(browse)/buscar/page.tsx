@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import Image from "next/image";
 import { Search, SlidersHorizontal, X, Film, Tv } from "lucide-react";
 import Link from "next/link";
 import { apiRequest, buildContentSearchUrl, getSelectedProfile } from "@/lib/api";
@@ -303,10 +304,12 @@ function SearchResultCard({ item }: { item: Contenido }) {
     <Link href={`/contenido/${item.id}`} className="group block">
       <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-secondary">
         {portadaUrl ? (
-          <img
+          <Image
             src={portadaUrl}
             alt={item.titulo}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            fill
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
+            sizes="(max-width: 640px) 160px, (max-width: 1024px) 192px, 224px"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center">

@@ -3,8 +3,10 @@ setlocal
 cd /d "%~dp0"
 :menu
 cls
-echo Titoflix V2 Manager
+echo Titoflix Manager
 echo ===================
+echo.
+echo --- Servicio ---
 echo 1. Iniciar / actualizar servicios
 echo 2. Ver estado
 echo 3. Ver logs (gateway, backend, worker)
@@ -12,6 +14,16 @@ echo 4. Reconstruir e iniciar
 echo 5. Crear / actualizar administrador
 echo 6. Backup de PostgreSQL
 echo 7. Detener servicios
+echo.
+echo --- Cloudflare Tunnel (beta externa) ---
+echo 8. Iniciar tunnel (test.titoflix.watch)
+echo 9. Detener tunnel
+echo 10. Ver logs del tunnel
+echo 11. Actualizar token del tunnel
+echo.
+echo --- Mantenimiento ---
+echo 12. Backup completo (PostgreSQL + MinIO)
+echo 13. Restaurar PostgreSQL desde backup
 echo 0. Salir
 echo.
 set /p option=Elegi una opcion: 
@@ -22,24 +34,35 @@ if "%option%"=="4" goto rebuild
 if "%option%"=="5" goto admin
 if "%option%"=="6" goto backup
 if "%option%"=="7" goto stop
+if "%option%"=="8" goto tunnel-start
+if "%option%"=="9" goto tunnel-stop
+if "%option%"=="10" goto tunnel-logs
+if "%option%"=="11" goto tunnel-token
+if "%option%"=="12" goto backup-full
+if "%option%"=="13" goto restore
 if "%option%"=="0" goto end
 goto menu
+
 :start
 call :docker || goto pausemenu
 docker compose up -d
 goto pausemenu
+
 :status
 call :docker || goto pausemenu
 docker compose ps
 goto pausemenu
+
 :logs
 call :docker || goto pausemenu
 docker compose logs -f gateway backend worker
 goto menu
+
 :rebuild
 call :docker || goto pausemenu
 docker compose up -d --build --force-recreate
 goto pausemenu
+
 :admin
 call :docker || goto pausemenu
 set /p email=Email del administrador:
@@ -47,6 +70,7 @@ set /p password=Contrasena (12+ caracteres):
 docker compose exec backend python -m src.scripts.bootstrap_admin --email "%email%" --password "%password%"
 set "password="
 goto pausemenu
+
 :backup
 call :docker || goto pausemenu
 if not exist backups mkdir backups
@@ -54,10 +78,75 @@ for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss
 docker compose exec -T postgres pg_dump -U postgres titoflix > "backups\titoflix-%stamp%.sql"
 echo Backup creado en backups\titoflix-%stamp%.sql
 goto pausemenu
+
 :stop
 call :docker || goto pausemenu
 docker compose down
 goto pausemenu
+
+:tunnel-start
+call :docker || goto pausemenu
+findstr /C:"CLOUDFLARE_TUNNEL_TOKEN=" .env | findstr /V "CLOUDFLARE_TUNNEL_TOKEN= " >nul 2>nul
+if errorlevel 1 (
+  echo No hay CLOUDFLARE_TUNNEL_TOKEN configurado en .env.
+  echo Ejecuta la opcion 11 para configurarlo primero.
+  goto pausemenu
+)
+echo Iniciando Cloudflare Tunnel...
+docker compose -f docker-compose.yml -f docker-compose.test.yml up -d tunnel
+echo Tunnel iniciado. Verifica en Cloudflare Dashboard > Tunnels.
+goto pausemenu
+
+:tunnel-stop
+call :docker || goto pausemenu
+echo Deteniendo Cloudflare Tunnel...
+docker compose -f docker-compose.yml -f docker-compose.test.yml stop tunnel
+docker compose -f docker-compose.yml -f docker-compose.test.yml rm -f tunnel
+echo Tunnel detenido.
+goto pausemenu
+
+:tunnel-logs
+call :docker || goto pausemenu
+docker compose -f docker-compose.yml -f docker-compose.test.yml logs -f tunnel
+goto menu
+
+:tunnel-token
+powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\set-cloudflare-token.ps1"
+goto pausemenu
+
+:backup-full
+call :docker || goto pausemenu
+if not exist backups mkdir backups
+for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set stamp=%%i
+echo --- PostgreSQL ---
+docker compose exec -T postgres pg_dump -U postgres titoflix > "backups\titoflix-pg-%stamp%.sql"
+echo PostgreSQL: backups\titoflix-pg-%stamp%.sql
+echo --- MinIO (bucket list) ---
+docker compose exec -T minio mc alias set local http://localhost:9000 %MINIO_ROOT_USER% %MINIO_ROOT_PASSWORD% 2>nul
+echo Backup completo finalizado.
+goto pausemenu
+
+:restore
+call :docker || goto pausemenu
+echo Backups disponibles:
+dir /b backups\*.sql 2>nul
+echo.
+set /p backupfile=Nombre del archivo de backup (ej: titoflix-pg-20260822-120000.sql):
+if not exist "backups\%backupfile%" (
+  echo Archivo no encontrado: backups\%backupfile%
+  goto pausemenu
+)
+echo ATENCION: Esto sobrescribira la base de datos actual.
+set /p confirm=Escribi CONFIRMAR para continuar:
+if not "%confirm%"=="CONFIRMAR" (
+  echo Cancelado.
+  goto pausemenu
+)
+echo Restaurando...
+docker compose exec -T postgres pg_restore -U postgres -d titoflix --clean --if-exists < "backups\%backupfile%"
+echo Restauracion completada.
+goto pausemenu
+
 :docker
 docker info >nul 2>nul
 if errorlevel 1 (
@@ -65,9 +154,11 @@ if errorlevel 1 (
   exit /b 1
 )
 exit /b 0
+
 :pausemenu
 echo.
 pause
 goto menu
+
 :end
 endlocal

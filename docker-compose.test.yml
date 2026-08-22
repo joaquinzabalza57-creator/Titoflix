@@ -1,0 +1,44 @@
+# docker-compose.test.yml
+# Override for test environment (test.titoflix.watch via Cloudflare Tunnel).
+# Usage: docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
+#
+# Prerequisites:
+#   - .env with ENVIRONMENT=test, COOKIE_SECURE=true, CORS_ORIGINS=https://test.titoflix.watch,
+#     APP_URL=https://test.titoflix.watch, and real SMTP credentials.
+#   - CLOUDFLARE_TUNNEL_TOKEN set in .env (run scripts/set-cloudflare-token.ps1).
+#   - DNS: test.titoflix.watch -> Cloudflare Tunnel (configured in Cloudflare dashboard).
+
+services:
+  postgres:
+    # Bind only to Docker internal network; no localhost access in test
+    ports: []
+
+  minio:
+    # Bind only to Docker internal network; no console access in test
+    ports: []
+
+  mailpit:
+    # Disabled in test — use real SMTP provider
+    profiles:
+      - disabled
+
+  backend:
+    environment:
+      ENVIRONMENT: test
+      COOKIE_SECURE: "true"
+
+  worker:
+    environment:
+      ENVIRONMENT: test
+
+  # Cloudflare Tunnel — routes external traffic to the gateway
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      - gateway
+    restart: unless-stopped
+    # The tunnel connects to the Docker internal network;
+    # it routes to gateway:80 which is the single entry point.

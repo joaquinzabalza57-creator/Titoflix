@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import type { Contenido, Genero, Temporada, Episodio } from "@/lib/types";
-import { FilePicker, GenrePicker, FormMessage } from "@/components/AdminDashboard";
+import { FilePicker, GenrePicker, FormMessage } from "@/components/Admin/shared";
 
 interface AdminCrearTabProps {
   generos: Genero[];

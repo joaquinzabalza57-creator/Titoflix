@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, Suspense } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { AdminDashboard } from "@/components/AdminDashboard";
 import { useAuth } from "@/lib/auth-context";
+
+const AdminDashboard = dynamic(
+  () => import("@/components/AdminDashboard").then((mod) => mod.AdminDashboard),
+  { ssr: false }
+);
 
 export default function AdminPage() {
   const router = useRouter();
@@ -37,5 +42,15 @@ export default function AdminPage() {
     );
   }
 
-  return <AdminDashboard account={account} onLogout={handleLogout} />;
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-background">
+          <Loader2 className="w-12 h-12 animate-spin text-primary" />
+        </div>
+      }
+    >
+      <AdminDashboard account={account} onLogout={handleLogout} />
+    </Suspense>
+  );
 }

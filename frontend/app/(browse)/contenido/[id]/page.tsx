@@ -3,10 +3,12 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowLeft, Play, Plus, Check, Star, Loader2, Film, Tv, Download } from "lucide-react";
 import { apiRequest, deleteCalificacion, getBackendUrl, getAssetUrl, getCalificacion, setCalificacion } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ContentDetailSkeleton } from "@/components/ContentDetailSkeleton";
 import { StarRating } from "@/components/StarRating";
 import type { Contenido, Temporada, Episodio, PlaybackResponse, VideoVariant, Profile, Vista, Descarga } from "@/lib/types";
 
@@ -371,11 +373,7 @@ export default function ContentDetailPage() {
   };
 
   if (authLoading || loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-12 h-12 animate-spin text-primary" />
-      </div>
-    );
+    return <ContentDetailSkeleton />;
   }
 
   if (!content) {
@@ -406,10 +404,13 @@ export default function ContentDetailPage() {
       {/* Hero with poster/background */}
       <div className="relative h-[50vh] md:h-[60vh]">
         {portadaUrl ? (
-          <img
+          <Image
             src={portadaUrl}
             alt={content.titulo}
-            className="w-full h-full object-cover"
+            fill
+            className="object-cover"
+            priority
+            sizes="100vw"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-secondary">
@@ -650,10 +651,12 @@ export default function ContentDetailPage() {
                     className="flex items-center justify-between gap-3 p-4 bg-card rounded-lg hover:bg-card/80 transition-colors"
                   >
                     {getAssetUrl(episodio.thumbnail_url) && (
-                      <img
+                      <Image
                         src={getAssetUrl(episodio.thumbnail_url) || ""}
                         alt=""
-                        className="h-16 w-28 flex-shrink-0 rounded-md object-cover"
+                        width={112}
+                        height={64}
+                        className="flex-shrink-0 rounded-md object-cover"
                       />
                     )}
                     <div className="flex-1 min-w-0">

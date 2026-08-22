@@ -4,10 +4,7 @@ import { useState, useEffect } from "react";
 import { Film, Tv, Play, Upload, Trash2, RefreshCw } from "lucide-react";
 import type { Contenido, Episodio, Genero, Temporada } from "@/lib/types";
 import { apiRequest, getAssetUrl } from "@/lib/api";
-import { AdminPanel } from "@/components/AdminDashboard";
-import { FilePicker } from "@/components/AdminDashboard";
-import { GenrePicker } from "@/components/AdminDashboard";
-import { FormMessage } from "@/components/AdminDashboard";
+import { AdminPanel, FilePicker, GenrePicker, FormMessage } from "@/components/Admin/shared";
 
 interface AdminModificarTabProps {
   contenidos: Contenido[];
@@ -54,6 +51,9 @@ interface AdminModificarTabProps {
   setUpdateContenidoPortadaName: (name: string) => void;
   setEpisodioVideoName: (name: string) => void;
   setUpdateEpisodioVideoName: (name: string) => void;
+  updateContenidoVideoName: string;
+  updateContenidoPortadaName: string;
+  updateEpisodioVideoName: string;
   loadBaseData: () => void;
   handleLogout: () => void;
   handleGeneroSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -132,6 +132,9 @@ export function AdminModificarTab({
   setUpdateContenidoPortadaName,
   setEpisodioVideoName,
   setUpdateEpisodioVideoName,
+  updateContenidoVideoName,
+  updateContenidoPortadaName,
+  updateEpisodioVideoName,
   loadBaseData,
   handleLogout,
   handleGeneroSubmit,

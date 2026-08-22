@@ -1,4 +1,4 @@
-from sqlalchemy import case, func
+from sqlalchemy import case, func, text, literal_column
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -92,7 +92,7 @@ class ContenidoRepository:
     def list_all(self) -> list[Contenido]:
         return self.db.query(Contenido).all()
 
-    def search(
+    def _build_search_query(
         self,
         texto: str | None = None,
         tipo: str | None = None,
@@ -100,11 +100,21 @@ class ContenidoRepository:
         genero: str | None = None,
         clasificacion_edad: str | None = None,
         ordenar: str | None = None,
-    ) -> list[Contenido]:
+    ):
+        """Build the search query with optional FTS ranking (used by search and search_query)."""
         query = self.db.query(Contenido)
         needs_distinct = False
+        use_fts = texto and self.db.bind.dialect.name == "postgresql"
 
-        if texto:
+        if use_fts:
+            ts_query = func.plainto_tsquery("simple", texto)
+            query = query.filter(
+                Contenido.search_vector.op("@@")(ts_query)
+            )
+            query = query.add_columns(
+                func.ts_rank(Contenido.search_vector, ts_query).label("rank")
+            )
+        elif texto:
             query = query.filter(Contenido.titulo.ilike(f"%{texto}%"))
 
         if tipo:
@@ -120,7 +130,9 @@ class ContenidoRepository:
             query = query.join(Contenido.generos).filter(Genero.nombre.ilike(genero))
             needs_distinct = True
 
-        if ordenar == "anio_desc":
+        if use_fts:
+            query = query.order_by(literal_column("rank").desc(), Contenido.titulo.asc())
+        elif ordenar == "anio_desc":
             query = query.order_by(Contenido.anio.desc(), Contenido.titulo.asc())
         else:
             query = query.order_by(Contenido.titulo.asc())
@@ -128,7 +140,34 @@ class ContenidoRepository:
         if needs_distinct:
             query = query.distinct()
 
-        return query.all()
+        return query
+
+    def search(
+        self,
+        texto: str | None = None,
+        tipo: str | None = None,
+        genero_id: int | None = None,
+        genero: str | None = None,
+        clasificacion_edad: str | None = None,
+        ordenar: str | None = None,
+    ) -> list[Contenido]:
+        query = self._build_search_query(texto, tipo, genero_id, genero, clasificacion_edad, ordenar)
+        results = query.all()
+        if texto and self.db.bind.dialect.name == "postgresql":
+            return [row[0] if isinstance(row, tuple) else row for row in results]
+        return results
+
+    def search_query(
+        self,
+        texto: str | None = None,
+        tipo: str | None = None,
+        genero_id: int | None = None,
+        genero: str | None = None,
+        clasificacion_edad: str | None = None,
+        ordenar: str | None = None,
+    ):
+        """Return the SQLAlchemy query object for pagination (used by service layer)."""
+        return self._build_search_query(texto, tipo, genero_id, genero, clasificacion_edad, ordenar)
 
     def top(self, limit: int = 10, genero: str | None = None) -> list[Contenido]:
         vista_contenido = aliased(Vista)

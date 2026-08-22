@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Hero } from "@/components/Hero";
+import { HeroSkeleton } from "@/components/HeroSkeleton";
 import { ContentRow } from "@/components/ContentRow";
 import { ContinuarViendoRow } from "@/components/ContinuarViendoRow";
 import { apiRequest, getSelectedProfile, getRecomendaciones, getTopContenidos } from "@/lib/api";
@@ -79,7 +80,7 @@ export default function InicioPage() {
 
   return (
     <>
-      <Hero />
+      {loading ? <HeroSkeleton /> : <Hero />}
 
       <div className="-mt-20 relative z-10">
         {/* HU7: Continuar viendo — only shown when there are unfinished items */}

@@ -10,6 +10,8 @@ import { AdminModificarTab } from "@/components/AdminModificarTab";
 import { AdminEliminarTab } from "@/components/AdminEliminarTab";
 import { AdminReportesTab } from "@/components/AdminReportesTab";
 import { AdminPermisosTab } from "@/components/AdminPermisosTab";
+import { AdminCatalogBrowser } from "@/components/Admin/AdminCatalogBrowser";
+import { AdminPanel, dedupeById, qualityRank } from "@/components/Admin/shared";
 
 interface AdminDashboardProps {
   account: AuthAccount;
@@ -835,7 +837,7 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
             contenidoFormMessage={contenidoFormMessage}
             episodioFormMessage={episodioFormMessage}
             series={series}
-            selectedEpisodeCreateContenido={selectedEpisodeCreateContenido}
+            selectedEpisodeCreateContenido={selectedEpisodeCreateContenido ?? null}
             episodeCreateContenidoId={episodeCreateContenidoId}
             episodeCreateTemporadaId={episodeCreateTemporadaId}
             episodeCreateTemporadas={episodeCreateTemporadas}
@@ -938,7 +940,7 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
             episodeBrowserTemporadas={episodeBrowserTemporadas}
             episodeBrowserEpisodios={episodeBrowserEpisodios}
             updateContenidoId={updateContenidoId}
-            selectedUpdateContenido={selectedUpdateContenido}
+            selectedUpdateContenido={selectedUpdateContenido ?? null}
             contenidoFormMessage={contenidoFormMessage}
             episodioFormMessage={episodioFormMessage}
             message={message}
@@ -967,6 +969,9 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
             setUpdateContenidoPortadaName={setUpdateContenidoPortadaName}
             setEpisodioVideoName={setEpisodioVideoName}
             setUpdateEpisodioVideoName={setUpdateEpisodioVideoName}
+            updateContenidoVideoName={updateContenidoVideoName}
+            updateContenidoPortadaName={updateContenidoPortadaName}
+            updateEpisodioVideoName={updateEpisodioVideoName}
             loadBaseData={loadBaseData}
             handleLogout={handleLogout}
             handleGeneroSubmit={handleGeneroSubmit}
@@ -1037,173 +1042,25 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
           />
         )}
 
-        <AdminPanel title={`Contenido cargado (${contenidos.length})`}>
-          <div className="max-h-[34rem] overflow-y-auto pr-2">
-            {contenidos.length === 0 ? (
-              <div className="rounded-lg border border-border bg-secondary/40 px-4 py-8 text-center text-sm text-muted-foreground">
-                Todavia no hay contenidos cargados.
-              </div>
-            ) : (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {contenidos.map((contenido) => (
-                  <div key={contenido.id} className="rounded-lg border border-border bg-secondary/50 p-4">
-                    {getAssetUrl(contenido.portada_url) && (
-                      <img
-                        src={getAssetUrl(contenido.portada_url) || ""}
-                        alt=""
-                        className="mb-3 aspect-[2/3] w-20 rounded-md object-cover"
-                      />
-                    )}
-                    <div className="mb-3 flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="font-semibold">{contenido.titulo}</h3>
-                        <p className="text-xs text-muted-foreground">
-                          ID {contenido.id} - {contenido.tipo} - {contenido.anio} - {contenido.clasificacion_edad}
-                        </p>
-                      </div>
-                      {contenido.tipo === "pelicula" ? <Film size={20} /> : <Tv size={20} />}
-                    </div>
-                    {contenido.descripcion && (
-                      <p className="mb-3 line-clamp-2 text-sm text-muted-foreground">{contenido.descripcion}</p>
-                    )}
-                    {contenido.tipo === "pelicula" && (
-                      <button onClick={() => openPlayback(contenido)} className="admin-button">
-                        <Play size={18} />
-                        Test playback
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </AdminPanel>
-
-        <AdminPanel title="Temporadas y episodios">
-          <div className="grid gap-3 md:grid-cols-2">
-            <select
-              className="admin-input"
-              value={episodeBrowserContenidoId}
-              onChange={(event) => {
-                setEpisodeBrowserContenidoId(event.target.value);
-                setEpisodeBrowserTemporadaId("");
-              }}
-            >
-              <option value="">Elegir serie</option>
-              {series.map((serie) => (
-                <option key={serie.id} value={serie.id}>
-                  {serie.id} - {serie.titulo}
-                </option>
-              ))}
-            </select>
-            <select
-              className="admin-input"
-              value={episodeBrowserTemporadaId}
-              onChange={(event) => setEpisodeBrowserTemporadaId(event.target.value)}
-              disabled={!episodeBrowserContenidoId}
-            >
-              <option value="">Elegir temporada</option>
-              {episodeBrowserTemporadas.map((temporada) => (
-                <option key={temporada.id} value={temporada.id}>
-                  {selectedEpisodeBrowserContenido?.titulo} - Temporada {temporada.numero}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {!episodeBrowserContenidoId && (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Elegi una serie para ver sus temporadas y probar episodios.
-            </p>
-          )}
-
-          {episodeBrowserContenidoId && episodeBrowserTemporadas.length === 0 && (
-            <p className="mt-3 rounded-md border border-border bg-secondary/40 px-4 py-4 text-sm text-muted-foreground">
-              Esta serie todavia no tiene temporadas.
-            </p>
-          )}
-
-          {episodeBrowserTemporadaId && episodeBrowserEpisodios.length === 0 && (
-            <p className="mt-3 rounded-md border border-border bg-secondary/40 px-4 py-4 text-sm text-muted-foreground">
-              Esta temporada todavia no tiene episodios.
-            </p>
-          )}
-
-          {episodeBrowserEpisodios.length > 0 && (
-            <div className="mt-4 grid gap-2">
-              {episodeBrowserEpisodios.map((episodio) => (
-                <div
-                  key={episodio.id}
-                  className="flex flex-col gap-3 rounded-md border border-border bg-secondary/50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  {getAssetUrl(episodio.thumbnail_url) && (
-                    <img
-                      src={getAssetUrl(episodio.thumbnail_url) || ""}
-                      alt=""
-                      className="h-16 w-28 shrink-0 rounded-md object-cover"
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-foreground">
-                      E{episodio.numero} - {episodio.titulo}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      ID {episodio.id} - {episodio.duracion_min} min
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openEpisodePlayback(episodio)}
-                    className="admin-button shrink-0"
-                  >
-                    <Play size={18} />
-                    Test playback
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </AdminPanel>
-
-        {testPlayback && (
-          <AdminPanel title={`Test playback - ${testPlayback.title}`}>
-            {testPlayback.qualities.length > 0 && (
-              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <label htmlFor="test-playback-quality" className="text-sm font-medium text-muted-foreground">
-                  Calidad
-                </label>
-                <select
-                  id="test-playback-quality"
-                  className="admin-input sm:max-w-48"
-                  value={testPlayback.selectedQuality}
-                  onChange={(event) => updateTestPlaybackQuality(event.target.value)}
-                >
-                  {testPlayback.qualities.map((quality) => (
-                    <option key={quality} value={quality}>
-                      {quality}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div className="overflow-hidden rounded-lg border border-border bg-black">
-              <video
-                key={testPlayback.url}
-                src={testPlayback.url}
-                controls
-                autoPlay
-                className="aspect-video w-full bg-black"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => setTestPlayback(null)}
-              className="mt-3 rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-secondary-foreground transition-colors hover:bg-secondary/80"
-            >
-              Cerrar reproductor
-            </button>
-          </AdminPanel>
-        )}
+        <AdminCatalogBrowser
+          contenidos={contenidos}
+          series={series}
+          episodios={episodios}
+          selectedEpisodeBrowserContenido={selectedEpisodeBrowserContenido}
+          episodeBrowserTemporadas={episodeBrowserTemporadas}
+          episodeBrowserEpisodios={episodeBrowserEpisodios}
+          episodeBrowserContenidoId={episodeBrowserContenidoId}
+          episodeBrowserTemporadaId={episodeBrowserTemporadaId}
+          testPlayback={testPlayback}
+          loading={loading}
+          onRefresh={loadBaseData}
+          onOpenPlayback={openPlayback}
+          onOpenEpisodePlayback={openEpisodePlayback}
+          onUpdateTestPlaybackQuality={updateTestPlaybackQuality}
+          onSetTestPlayback={setTestPlayback}
+          onSetEpisodeBrowserContenidoId={setEpisodeBrowserContenidoId}
+          onSetEpisodeBrowserTemporadaId={setEpisodeBrowserTemporadaId}
+        />
 
         {episodios.length > 0 && (
           <AdminPanel title="Episodios de la temporada seleccionada">
@@ -1217,196 +1074,6 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
           </AdminPanel>
         )}
       </main>
-    </div>
-  );
-}
-
-function AdminPanel({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-lg border border-border bg-card p-4">
-      <h2 className="mb-4 text-lg font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function FormMessage({ message }: { message: Message }) {
-  if (!message) {
-    return null;
-  }
-
-  return (
-    <div
-      className={`rounded-md border px-3 py-2 text-xs ${
-        message.type === "ok"
-          ? "border-green-700 bg-green-950/40 text-green-300"
-          : "border-primary/60 bg-primary/10 text-primary"
-      }`}
-    >
-      {message.text}
-    </div>
-  );
-}
-
-function DeleteList({
-  items,
-  onDelete,
-}: {
-  items: Array<{ id: number; label: string }>;
-  onDelete: (item: { id: number; label: string }) => void;
-}) {
-  if (items.length === 0) {
-    return (
-      <div className="rounded-md border border-border bg-secondary/40 px-4 py-6 text-center text-sm text-muted-foreground">
-        No hay elementos para eliminar.
-      </div>
-    );
-  }
-
-  return (
-    <div className="max-h-80 overflow-y-auto pr-2">
-      <div className="grid gap-2">
-        {items.map((item) => (
-          <div
-            key={item.id}
-            className="flex items-center justify-between gap-3 rounded-md border border-border bg-secondary/50 px-3 py-2"
-          >
-            <span className="min-w-0 truncate text-sm text-foreground">
-              {item.id} - {item.label}
-            </span>
-            <button
-              type="button"
-              onClick={() => onDelete(item)}
-              className="shrink-0 rounded-md bg-primary px-3 py-2 text-xs font-bold text-primary-foreground transition-opacity hover:opacity-85"
-            >
-              Eliminar
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function GenrePicker({
-  generos,
-  optional = false,
-  selectedGeneroIds = [],
-}: {
-  generos: Genero[];
-  optional?: boolean;
-  selectedGeneroIds?: number[];
-}) {
-  if (generos.length === 0) {
-    return (
-      <div className="rounded-md border border-primary/50 bg-primary/10 px-3 py-2 text-xs text-primary">
-        Primero crea al menos un genero en el panel de generos.
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <span className="mb-2 block text-xs font-medium text-muted-foreground">
-        Generos {optional ? "(opcional)" : ""}
-      </span>
-      <div className="max-h-32 overflow-y-auto rounded-md border border-border bg-secondary/50 p-2">
-        <div className="grid gap-2 sm:grid-cols-2">
-          {generos.map((genero) => (
-            <label key={genero.id} className="flex items-center gap-2 rounded bg-background/40 px-2 py-2 text-sm">
-              <input
-                type="checkbox"
-                name="generos_ids"
-                value={genero.id}
-                defaultChecked={selectedGeneroIds.includes(genero.id)}
-                className="h-4 w-4 accent-[var(--primary)]"
-              />
-              <span className="truncate">{genero.nombre}</span>
-            </label>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function dedupeById(contents: Contenido[]): Contenido[] {
-  return Array.from(new Map(contents.map((content) => [content.id, content])).values());
-}
-
-function qualityRank(quality: string): number {
-  return { FHD: 1, QHD: 2, "4K": 3 }[quality] || 0;
-}
-
-function FilePicker({
-  id,
-  name,
-  label,
-  fileName,
-  onChange,
-  required = false,
-  accept = "video/*",
-  hint = "MP4, WebM u otro formato de video",
-}: {
-  id: string;
-  name: string;
-  label: string;
-  fileName: string;
-  onChange: (fileName: string) => void;
-  required?: boolean;
-  accept?: string;
-  hint?: string;
-}) {
-  return (
-    <div>
-      <span className="mb-2 block text-xs font-medium text-muted-foreground">{label}</span>
-      <label
-        htmlFor={id}
-        className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed border-border bg-secondary/70 px-4 py-3 transition-colors hover:border-primary/70 hover:bg-secondary"
-      >
-        <span className="flex min-w-0 items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-background text-primary">
-            <Upload size={20} />
-          </span>
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-medium text-foreground">
-              {fileName || "No hay archivo seleccionado"}
-            </span>
-            <span className="block text-xs text-muted-foreground">{hint}</span>
-          </span>
-        </span>
-        <span className="shrink-0 rounded-md bg-primary px-3 py-2 text-xs font-bold text-primary-foreground">
-          Elegir
-        </span>
-      </label>
-      <input
-        id={id}
-        name={name}
-        type="file"
-        accept={accept}
-        aria-required={required}
-        className="sr-only"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          // Only enforce MAX_UPLOAD_SIZE for images (avatars, portada).
-          const shouldEnforceSize = accept && accept.includes("image");
-          if (file && shouldEnforceSize && file.size > MAX_UPLOAD_SIZE) {
-            const allowedMB = Math.round((MAX_UPLOAD_SIZE / 1024 / 1024) * 10) / 10;
-            alert(`El archivo es demasiado grande. Tamaño máximo: ${allowedMB}MB.`);
-            // reset input
-            event.currentTarget.value = "";
-            onChange("");
-            return;
-          }
-          onChange(file?.name || "");
-        }}
-      />
     </div>
   );
 }

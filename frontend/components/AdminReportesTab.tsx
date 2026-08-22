@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { BarChart3, Film, Loader2, Tv } from "lucide-react";
-import type { ReporteVisualizacion } from "@/lib/types";
-import { AdminPanel } from "@/components/AdminDashboard";
+import type { ReporteVisualizacion } from "@/lib/api";
+import { AdminPanel } from "@/components/Admin/shared";
 
 interface AdminReportesTabProps {
   reporte: ReporteVisualizacion | null;

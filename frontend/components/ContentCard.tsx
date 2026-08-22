@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { Play, Film, Tv, Star } from "lucide-react";
 import { getAssetUrl } from "@/lib/api";
 import type { Contenido } from "@/lib/types";
@@ -20,10 +21,12 @@ export function ContentCard({ content, onClick }: ContentCardProps) {
       {/* Thumbnail */}
       <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-card border border-border group-hover:border-muted-foreground transition-all duration-200">
         {portadaUrl ? (
-          <img
+          <Image
             src={portadaUrl}
             alt={content.titulo}
-            className="w-full h-full object-cover"
+            fill
+            className="object-cover"
+            sizes="(max-width: 640px) 160px, (max-width: 1024px) 192px, 224px"
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-secondary">
