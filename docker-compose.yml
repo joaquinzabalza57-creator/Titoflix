@@ -19,6 +19,11 @@ services:
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
   minio:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
@@ -29,6 +34,11 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - ${MEDIA_DATA_PATH:-./data/minio}:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
   minio-init:
     image: minio/mc:latest
     environment:
@@ -51,6 +61,11 @@ services:
       - postgres
       - redis
       - minio-init
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
   worker:
     build: ./backend
     command: ["dramatiq", "src.workers", "--processes", "1", "--threads", "1"]
@@ -64,6 +79,11 @@ services:
       S3_BUCKET_NAME: ${S3_BUCKET_NAME:-titoflix-media}
     depends_on:
       - backend
+    healthcheck:
+      test: ["CMD", "dramatiq", "ping", "src.workers"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
   frontend:
     build:
       context: ./frontend
@@ -74,6 +94,11 @@ services:
         NEXT_PUBLIC_BACKEND_URL: ""
     depends_on:
       - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
   gateway:
     image: nginx:1.27-alpine
     ports:
@@ -83,10 +108,20 @@ services:
     depends_on:
       - frontend
       - backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
   mailpit:
     image: axllent/mailpit:v1.22
     ports:
       - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8025"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 volumes:
   postgres_data: {}
   redis_data: {}

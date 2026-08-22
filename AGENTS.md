@@ -130,3 +130,36 @@ Leer/modificar/exponer secretos, modificar `.env` con valores reales, inventar c
 - Cuando la tarea requiera tocar el trabajo V2 sin commitear o modificar auth/streaming/infra.
 - Cuando haga falta acceso a secretos o datos reales de producción.
 - Cuando un cambio pedido sea ambiguo y asumir el camino incorrecto tenga consecuencias (preferir preguntar a asumir).
+
+## Operación, backup y observabilidad (Fase F)
+
+### Healthchecks
+- Servicios con healthchecks definidos en docker-compose.yml:
+  - Postgres: `pg_isready -U postgres -d titoflix` (cada 5s)
+  - Redis, MinIO, backend, worker, frontend, gateway, mailpit: verificar manualmente o agregar healthchecks
+- Health endpoint del backend: `GET /health` devuelve `{"status": "ok"}`
+- Para healthchecks comprehensivos, considere extender el endpoint `/health` para verificar dependencias
+
+### Backup procedures
+- PostgreSQL: usar `pg_dump` para crear backups
+- MinIO: espejar datos a segundo disco o ubicación de backup
+- Scripts de backup: crear en `scripts/` directory siguiendo patrón de los existentes
+- Retención: definir política de retención (ej: 7 días diarios, 4 semanas semanales, 12 meses mensuales)
+- Restauración: probar en entorno limpio periódicamente
+
+### Log rotation
+- Docker maneja rotación de logs por defecto (10MB por archivo, máximo 10 archivos)
+- Configurar drivers de logging en docker-compose.yml si se necesita retención específica
+- Aplicaciones individuales (backend, frontend) deben manejar su propio logging interno
+
+### Alertas
+- Disco: monitorear uso de volumenes Docker (especialmente para MinIO y PostgreSQL)
+- Jobs fallidos: monitorear tabla `media_jobs` para trabajos en estado `FAILED`
+- Recursos: usar `docker stats` para monitorear CPU/Memoria/IO de contenedores
+- Considerar agregar métricas personalizadas al backend para alertas de negocio
+
+### Recovery procedures
+- Después de reiniciar contenedores: verificar que todos los servicios estén saludables
+- Verificar conexiones entre servicios (backend→Postgres, backend→Redis, backend→MinIO)
+- Chequear que los workers estén procesando jobs correctamente
+- Validar que los healthchecks pasen para todos los servicios
