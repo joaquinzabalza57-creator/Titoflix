@@ -30,15 +30,3 @@ services:
   worker:
     environment:
       ENVIRONMENT: test
-
-  # Cloudflare Tunnel — routes external traffic to the gateway
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
-    depends_on:
-      - gateway
-    restart: unless-stopped
-    # The tunnel connects to the Docker internal network;
-    # it routes to gateway:80 which is the single entry point.

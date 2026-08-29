@@ -94,6 +94,15 @@ if "%cfcheck%"=="" (
 )
 set "cfcheck="
 echo Iniciando Cloudflare Tunnel...
+docker run -d \
+  --name titoflix-cloudflared-tunnel \
+  --restart unless-stopped \
+  -e TUNNEL_TOKEN=%cfcheck% \
+  cloudflare/cloudflared:latest tunnel --no-autoupdate run
+echo Tunnel iniciado. El tunel debe apuntar a http://host.docker.internal:3000
+echo Verifique en Cloudflare Dashboard > Tunnels > [su tunnel] > Configurations.
+goto pausemenu
+echo Iniciando Cloudflare Tunnel...
 docker compose -f docker-compose.yml -f docker-compose.test.yml up -d tunnel
 echo Tunnel iniciado. Verifica en Cloudflare Dashboard > Tunnels.
 goto pausemenu
@@ -101,14 +110,14 @@ goto pausemenu
 :tunnel-stop
 call :docker || goto pausemenu
 echo Deteniendo Cloudflare Tunnel...
-docker compose -f docker-compose.yml -f docker-compose.test.yml stop tunnel
-docker compose -f docker-compose.yml -f docker-compose.test.yml rm -f tunnel
+docker stop titoflix-cloudflared-tunnel >nul 2>nul
+docker rm titoflix-cloudflared-tunnel >nul 2>nul
 echo Tunnel detenido.
 goto pausemenu
 
 :tunnel-logs
 call :docker || goto pausemenu
-docker compose -f docker-compose.yml -f docker-compose.test.yml logs -f tunnel
+docker logs -f titoflix-cloudflared-tunnel
 goto menu
 
 :tunnel-token
