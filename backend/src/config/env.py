@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     MEDIA_ENABLE_4K: bool = False                 # Genera 4K solo si el origen lo permite y esto esta activo (experimental)
     MEDIA_ORIGINAL_RETENTION_DAYS: int = 30      # Dias que se conserva el original en MinIO antes de poder limpiarse
     MEDIA_HLS_TOKEN_MINUTES: int = 720           # Validez del token de media para HLS (12h: aguanta cualquier pelicula)
+    HLS_USE_X_ACCEL_REDIRECT: bool = True        # Entrega segmentos HLS por el gateway con X-Accel-Redirect (Plan V3 Fase C)
+    HLS_CACHE_MAX_AGE: int = 300                 # Cache-Control max-age para respuestas HLS (segundos)
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""

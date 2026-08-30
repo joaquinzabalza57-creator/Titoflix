@@ -230,7 +230,13 @@ def _proxy_from_minio(presigned_url: str) -> Response:
 
 
 def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path: str, token: str) -> Response:
-    """Sirve playlists HLS (reescritas) y segmentos (proxy streaming desde MinIO)."""
+    """Sirve playlists HLS (reescritas en la API) y segmentos (X-Accel-Redirect al gateway).
+
+    Plan V3 Fase C: el gateway nginx es el unico que publica puertos y delega
+    en MinIO via la location internal `/_minio/<bucket>/<object>`. Devolver
+    X-Accel-Redirect saca a la API del data path para que aguante varios
+    streams concurrentes.
+    """
     _verify_media_token(token, resource_type, resource_id, None, "hls")
     if ".." in posixpath.normpath(hls_path).split("/"):
         raise BadRequestError("Ruta HLS invalida")
@@ -245,6 +251,7 @@ def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path: str,
         raise NotFoundError("Recurso invalido")
 
     object_key = f"{target.storage_folder_id.strip('/')}/hls/{hls_path}".strip("/")
+    cache_control = f"private, max-age={settings.HLS_CACHE_MAX_AGE}"
     storage = StorageService()
     if hls_path.endswith(".m3u8"):
         text = storage.get_object_text(object_key)
@@ -255,10 +262,31 @@ def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path: str,
             base_dir=posixpath.dirname(hls_path),
             token=token,
         )
-        return Response(content=rewritten, media_type="application/vnd.apple.mpegurl")
+        return Response(
+            content=rewritten,
+            media_type="application/vnd.apple.mpegurl",
+            headers={"Cache-Control": cache_control},
+        )
+
+    if settings.HLS_USE_X_ACCEL_REDIRECT:
+        internal_url = f"/_minio/{storage.bucket_name}/{object_key}"
+        content_type, _ = mimetypes.guess_type(hls_path)
+        if content_type is None:
+            content_type = "video/mp4"
+        return Response(
+            status_code=200,
+            headers={
+                "X-Accel-Redirect": internal_url,
+                "X-Accel-Buffering": "no",
+                "Content-Type": content_type,
+                "Cache-Control": cache_control,
+            },
+        )
 
     presigned = storage.build_presigned_url(object_key, expires_in=600)
-    return _proxy_from_minio(presigned)
+    response = _proxy_from_minio(presigned)
+    response.headers["Cache-Control"] = cache_control
+    return response
 
 
 def _content_disposition(filename: str, mime_type: str) -> str:
