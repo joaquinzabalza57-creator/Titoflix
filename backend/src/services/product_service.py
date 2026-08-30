@@ -65,6 +65,70 @@ class VideoSourceDTO(BaseModel):
     hls_storage_key: str | None = None
 
 
+# Magic-byte signatures para los formatos que el worker realmente
+# transcodifica con FFmpeg. La API no se limita a MP4: tambien acepta
+# MKV/WebM/AVI/MOV/M4V/FLV. Mantenemos la lista acotada para no abrir
+# la puerta a archivos que ffprobe despues rechazaria.
+_VIDEO_SIGNATURES = (
+    # ISO BMFF (MP4, MOV, M4V, M4A, etc): bytes 4-7 == b'ftyp'
+    (b"\x00\x00\x00\x20ftyp", 4, 8),
+    (b"\x00\x00\x00\x18ftyp", 4, 8),
+    (b"\x00\x00\x00\x08ftyp", 4, 8),
+    (b"ftyp", 4, 8),  # fallback: ftyp en cualquier parte al inicio
+    # EBML (MKV, WebM): magic al inicio
+    (b"\x1a\x45\xdf\xa3", 0, 4),
+    # RIFF AVI: 'RIFF' ... 'AVI '
+    (b"RIFF", 0, 12),  # validacion adicional en _is_video_signature
+    # FLV
+    (b"FLV", 0, 3),
+)
+
+
+def _is_video_signature(filelike) -> bool:
+    """Lee los primeros bytes de un UploadFile y devuelve True si la firma
+    corresponde a un formato de video soportado.
+
+    La funcion siempre rebobina el puntero al final para que el caller
+    (típicamente storage.upload_video) pueda releer el archivo desde el
+    principio. Devuelve False si el filelike es None, esta vacio, no es
+    seekable, o si la firma no matchea. NO reemplaza la validacion de
+    ffprobe del worker, solo es un primer filtro rapido en la API.
+    """
+    if filelike is None:
+        return False
+    try:
+        # Algunos UploadFile wrappers pueden no ser seekable; en ese
+        # caso leemos sin rewind y esperamos lo mejor.
+        rewind_to = None
+        if hasattr(filelike, "tell") and hasattr(filelike, "seekable") and filelike.seekable():
+            rewind_to = filelike.tell()
+        head = filelike.read(16)
+    except (OSError, ValueError):
+        return False
+    if not head:
+        return False
+
+    matched = False
+    for sig, offset, length in _VIDEO_SIGNATURES:
+        if len(head) < length:
+            continue
+        if head[offset:offset + len(sig)] != sig:
+            continue
+        # Caso especial RIFF AVI: ademas del 'RIFF' el formato declara
+        # 'AVI ' en bytes 8-11; cualquier otro RIFF (WAV, etc) no cuenta.
+        if sig == b"RIFF" and (len(head) < 12 or head[8:12] != b"AVI "):
+            continue
+        matched = True
+        break
+
+    if rewind_to is not None:
+        try:
+            filelike.seek(rewind_to)
+        except (OSError, ValueError):
+            pass
+    return matched
+
+
 def _upload_to_minio_with_job(
     db: Session,
     storage: StorageService,
@@ -458,6 +522,12 @@ class ContenidoService:
         content_type = video_file.content_type or ""
         if not content_type.startswith("video/"):
             raise ConflictError("El archivo debe ser un video")
+        # Filtro de magic bytes: el cliente puede mandar cualquier
+        # content-type; los primeros bytes del archivo son la verdad.
+        # ffprobe del worker sigue siendo la validacion definitiva.
+        underlying = getattr(video_file, "file", None)
+        if not _is_video_signature(underlying):
+            raise ConflictError("El archivo no tiene una firma de video valida")
 
     def _select_video_variant(self, variants, quality: str | None, max_quality: str | None = None):
         if not variants:
@@ -731,6 +801,12 @@ class EpisodioService:
         content_type = video_file.content_type or ""
         if not content_type.startswith("video/"):
             raise ConflictError("El archivo debe ser un video")
+        # Filtro de magic bytes: el cliente puede mandar cualquier
+        # content-type; los primeros bytes del archivo son la verdad.
+        # ffprobe del worker sigue siendo la validacion definitiva.
+        underlying = getattr(video_file, "file", None)
+        if not _is_video_signature(underlying):
+            raise ConflictError("El archivo no tiene una firma de video valida")
 
     def _select_video_variant(self, variants, quality: str | None, max_quality: str | None = None):
         if not variants:

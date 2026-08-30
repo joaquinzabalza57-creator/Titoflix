@@ -75,7 +75,7 @@ Backend ya está mayormente hecho (endpoints de verify/resend/forgot/reset, refr
 
 **Objetivo:** proteger la beta sin romper lo existente.
 
-- Rate limiting con Redis para login, registro, reset, PIN, media y uploads; límites de payload y tipos de archivo en servidor.
+- Rate limiting con Redis para login, registro, reset, PIN, media y uploads; límites de payload y tipos de archivo en servidor. (parcial: tipos cubiertos por magic bytes en `_is_video_signature`; rate limiting existe; payload size sigue sin cap por ruta)
 - Logs estructurados con request ID; auditoría de acciones administrativas.
 - Paginación obligatoria en catálogo, búsqueda, cuentas y admin + índices PostgreSQL (email, FKs, progreso, búsqueda).
 - Cabeceras de seguridad desde el gateway; CORS estricto por entorno.
