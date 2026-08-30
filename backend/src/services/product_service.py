@@ -159,8 +159,13 @@ def _upload_to_minio_with_job(
         started_upload_at=True,
     )
     try:
+        # FastAPI/Starlette nos entrega un UploadFile, cuyo metodo
+        # .read() es async (devuelve coroutine). boto3 necesita un
+        # file-like sincronico; usamos el buffer subyacente.
+        # (Mismo truco que _is_video_signature mas abajo.)
+        underlying = getattr(video_file, "file", video_file)
         original = storage.upload_video(
-            video_file,
+            underlying,
             filename,
             video_file.content_type or "video/mp4",
             parent_folder_id,

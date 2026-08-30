@@ -58,6 +58,15 @@ class StorageService:
         safe_filename = f"{uuid4().hex[:8]}-{self._safe_name(filename)}"
         object_key = f"{parent_folder_id.strip('/')}/{safe_filename}".strip("/")
 
+        # FastAPI/Starlette nos pasa a veces un UploadFile (no un
+        # SpooledTemporaryFile). UploadFile.read() es async, y boto3
+        # espera un file-like sincronico; si recibe el UploadFile
+        # completo termina con 'object of type coroutine has no len()'
+        # adentro de s3transfer. Desenvolver aca para que cualquier
+        # call site funcione.
+        if hasattr(file, "file") and hasattr(file.file, "read"):
+            file = file.file
+
         file.seek(0)
         self.client.upload_fileobj(
             file,
@@ -165,6 +174,10 @@ class StorageService:
     ) -> StorageFileUploadResult:
         if not mime_type.startswith("image/"):
             raise ConflictError("El asset debe ser una imagen")
+
+        # Mismo fix que upload_video: si llega un UploadFile, desenvolver.
+        if hasattr(file, "file") and hasattr(file.file, "read"):
+            file = file.file
 
         safe_filename = f"{uuid4().hex[:8]}-{self._safe_name(filename)}"
         object_key = f"{asset_prefix.strip('/')}/{safe_filename}".strip("/")
