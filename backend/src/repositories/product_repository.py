@@ -536,7 +536,25 @@ class MediaJobRepository:
             self.db.commit()
             for job in stale:
                 self.db.refresh(job)
-        return stale
+
+    def delete_for_target(self, media_type: str, target_id: int) -> int:
+        """Borra los media_jobs asociados a un contenido o episodio.
+
+        Usado por el cleanup de contenido/episodio para no dejar filas
+        huerfanas cuyo target_id ya no existe. Devuelve la cantidad
+        eliminada.
+        """
+        count = (
+            self.db.query(MediaJob)
+            .filter(
+                MediaJob.media_type == media_type,
+                MediaJob.target_id == target_id,
+            )
+            .delete(synchronize_session=False)
+        )
+        if count:
+            self.db.commit()
+        return count
 
 
 class TemporadaRepository:

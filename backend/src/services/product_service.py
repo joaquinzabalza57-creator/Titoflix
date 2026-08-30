@@ -437,6 +437,14 @@ class ContenidoService:
                 for variant in episodio.video_variants:
                     storage.delete_object(variant.video_storage_key)
 
+        # media_jobs usa (media_type, target_id) en lugar de FK, asi que
+        # no hay cascade. Borramos manualmente para no dejar huerfanos
+        # que el worker rebote con "El recurso asociado al job no existe".
+        self.media_job_repo.delete_for_target("pelicula", contenido_id)
+        for temporada in contenido.temporadas:
+            for episodio in temporada.episodios:
+                self.media_job_repo.delete_for_target("episodio", episodio.id)
+
         if not self.contenido_repo.delete(contenido_id):
             raise NotFoundError("Contenido no encontrado")
 
@@ -569,6 +577,7 @@ class TemporadaService:
     def __init__(self, db: Session):
         self.contenido_repo = ContenidoRepository(db)
         self.temporada_repo = TemporadaRepository(db)
+        self.media_job_repo = MediaJobRepository(db)
 
     def create(self, dto: CreateTemporadaDTO) -> TemporadaResponseDTO:
         contenido = self.contenido_repo.find_by_id(dto.contenido_id)
@@ -628,6 +637,9 @@ class TemporadaService:
             storage.delete_object(episodio.video_storage_key)
             for variant in episodio.video_variants:
                 storage.delete_object(variant.video_storage_key)
+            # media_jobs no tiene FK; borrar manualmente para no dejar
+            # huerfanos.
+            self.media_job_repo.delete_for_target("episodio", episodio.id)
 
         if not self.temporada_repo.delete(temporada_id):
             raise NotFoundError("Temporada no encontrada")
@@ -757,6 +769,9 @@ class EpisodioService:
         storage.delete_object(episodio.video_storage_key)
         for variant in episodio.video_variants:
             storage.delete_object(variant.video_storage_key)
+
+        # media_jobs no tiene FK; borrar manualmente para no dejar huerfanos.
+        self.media_job_repo.delete_for_target("episodio", episodio_id)
 
         if not self.episodio_repo.delete(episodio_id):
             raise NotFoundError("Episodio no encontrado")
