@@ -23,16 +23,6 @@ def create_tables():
     Base.metadata.create_all(bind=engine)
 
 
-def ensure_account_admin_column():
-    """DEPRECATED: la columna `is_admin` fue reemplazada por `role`.
-
-    Conservada solo para mantener la firma importable. No realiza ninguna
-    operacion. La columna `role` queda en manos de la migracion
-    `20260828_01_is_admin_to_role` y de `bootstrap_admin.py`.
-    """
-    return None
-
-
 def ensure_profile_pin_lock_columns():
     """Agrega columnas para limitar intentos de PIN en perfiles existentes."""
     inspector = inspect(engine)

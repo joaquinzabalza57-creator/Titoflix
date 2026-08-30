@@ -1,4 +1,4 @@
-from fastapi import Depends, Header, Security
+from fastapi import Depends, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -19,10 +19,6 @@ perfil_auth_scheme = HTTPBearer(
     scheme_name="PerfilAuth",
     description="Token de perfil obtenido al desbloquear /api/v1/perfiles/{perfil_id}/desbloquear",
 )
-
-
-def get_current_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> Cuenta:
-    return get_user_from_authorization(authorization, db)
 
 
 def get_current_user_from_swagger(

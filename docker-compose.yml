@@ -105,7 +105,7 @@ services:
         max-size: "10m"
         max-file: "5"
     healthcheck:
-      test: ["CMD", "dramatiq", "ping", "src.workers"]
+      test: ["CMD-SHELL", "pgrep -f 'dramatiq src.workers' >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 5
