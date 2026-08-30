@@ -2,12 +2,11 @@ from datetime import datetime, timedelta
 import mimetypes
 import posixpath
 import re
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
-import urllib.request
-import urllib.error
 from sqlalchemy.orm import Session
 
 from src.db import get_db
@@ -218,18 +217,35 @@ def _rewrite_playlist(
     return "\n".join(lines) + ("\n" if not text.endswith("\n") else "")
 
 
-def _proxy_from_minio(presigned_url: str) -> Response:
-    """Proxy streaming: fetch desde MinIO con URL presignada y devuelve el contenido."""
-    try:
-        resp = urllib.request.urlopen(presigned_url, timeout=30)
-    except urllib.error.HTTPError as e:
-        return Response(status_code=e.code, content=e.read())
-    content_type = resp.headers.get("Content-Type", "application/octet-stream")
-    data = resp.read()
-    return Response(content=data, media_type=content_type)
+async def _stream_from_minio(presigned_url: str, cache_control: str, content_type: str) -> Response:
+    """Fallback async de streaming para el path sin gateway.
+
+    Solo se usa cuando HLS_USE_X_ACCEL_REDIRECT=false (modo dev).
+    Hace GET con httpx.AsyncClient y streama el cuerpo en chunks de
+    64 KB via StreamingResponse para no cargar todo el segmento en
+    memoria. Mantiene Content-Type y Cache-Control del segmento.
+    """
+    timeout = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
+
+    async def _iter_chunks():
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            async with client.stream("GET", presigned_url) as resp:
+                if resp.status_code >= 400:
+                    # Si MinIO devuelve 4xx/5xx, no tiene sentido streamear
+                    # bytes parciales: dejamos que el cliente lo vea como
+                    # el status code original.
+                    return
+                async for chunk in resp.aiter_bytes(chunk_size=64 * 1024):
+                    yield chunk
+
+    return StreamingResponse(
+        _iter_chunks(),
+        media_type=content_type,
+        headers={"Cache-Control": cache_control},
+    )
 
 
-def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path: str, token: str) -> Response:
+async def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path: str, token: str) -> Response:
     """Sirve playlists HLS (reescritas en la API) y segmentos (X-Accel-Redirect al gateway).
 
     Plan V3 Fase C: el gateway nginx es el unico que publica puertos y delega
@@ -283,10 +299,12 @@ def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path: str,
             },
         )
 
+    # Fallback sin gateway: streaming async desde MinIO via httpx.
     presigned = storage.build_presigned_url(object_key, expires_in=600)
-    response = _proxy_from_minio(presigned)
-    response.headers["Cache-Control"] = cache_control
-    return response
+    content_type, _ = mimetypes.guess_type(hls_path)
+    if content_type is None:
+        content_type = "video/mp4"
+    return await _stream_from_minio(presigned, cache_control, content_type)
 
 
 def _content_disposition(filename: str, mime_type: str) -> str:
@@ -578,13 +596,13 @@ def get_contenido_playback(
 
 
 @router.get("/contenidos/{contenido_id}/hls/{hls_path:path}")
-def stream_contenido_hls(
+async def stream_contenido_hls(
     contenido_id: int,
     hls_path: str,
     token: str,
     db: Session = Depends(get_db),
 ):
-    return _serve_hls(db, "contenido", contenido_id, hls_path, token)
+    return await _serve_hls(db, "contenido", contenido_id, hls_path, token)
 
 
 @router.get("/contenidos/{contenido_id}/stream")
@@ -810,13 +828,13 @@ def get_episodio_playback(
 
 
 @router.get("/episodios/{episodio_id}/hls/{hls_path:path}")
-def stream_episodio_hls(
+async def stream_episodio_hls(
     episodio_id: int,
     hls_path: str,
     token: str,
     db: Session = Depends(get_db),
 ):
-    return _serve_hls(db, "episodio", episodio_id, hls_path, token)
+    return await _serve_hls(db, "episodio", episodio_id, hls_path, token)
 
 
 @router.get("/episodios/{episodio_id}/stream")

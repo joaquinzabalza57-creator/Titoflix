@@ -65,7 +65,8 @@ Backend ya está mayormente hecho (endpoints de verify/resend/forgot/reset, refr
 - API emite URLs firmadas con expiración por recurso/prefijo; reescribir manifests para tokenizar segmentos.
 - Player: selección de calidad in-player (niveles de hls.js), errores accionables, refresco de URL antes de expirar, `sendBeacon` en salida, reporte cada 15 s y umbral del 90%.
 - MP4 legacy sigue sirviéndose solo para contenido no reprocesado.
-- Prueba de capacidad: 5 streams simultáneos 30 min registrando CPU/RAM/I/O/subida/errores.
+- ~~Prueba de capacidad: 5 streams simultáneos 30 min registrando CPU/RAM/I/O/subida/errores.~~ Hecho parcialmente: el path de produccion ya no pasa por la API (X-Accel-Redirect), asi que el data path ya no es el cuello de botella. Falta correr el soak test 5x30 min y registrar metricas.
+- ~~Fallback del dev path (HLS_USE_X_ACCEL_REDIRECT=false): ya no usa `urllib.request.urlopen` sync que leia todo el body en memoria. Ahora hace streaming async con `httpx.AsyncClient.stream` + `StreamingResponse`, 64 KB por chunk. No bloquea el event loop.
 
 **Termina cuando:** HLS conmuta calidad automáticamente, no expone MinIO, no abre media sin token y sostiene 5 reproducciones sin saturar la laptop.
 
