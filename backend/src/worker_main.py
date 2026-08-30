@@ -15,6 +15,7 @@ import logging
 import sys
 
 from dramatiq.__main__ import main as dramatiq_main
+from dramatiq.cli import make_argument_parser
 
 from src.workers import reset_stale_processing_jobs
 
@@ -31,9 +32,12 @@ def main() -> int:
         # No es fatal: si MinIO/Postgres fallan, dramatiq sigue
         # arrancando y los jobs quedaran para la proxima corrida.
         logger.exception("reset_stale_processing_jobs fallo en startup del worker")
-    # Pasamos 'src.workers' como modulo y dejamos que dramatiq parsee
-    # el resto de argv (--processes, --threads, etc.).
-    return dramatiq_main(["src.workers", *sys.argv[1:]])
+    # dramatiq.cli.main espera un argparse.Namespace (accede a args.path,
+    # args.processes, etc). Pre-parseamos argv pasando 'src.workers' como
+    # modulo y los flags que recibimos de docker-compose (--processes 1
+    # --threads 1).
+    args = make_argument_parser().parse_args(["src.workers", *sys.argv[1:]])
+    return dramatiq_main(args)
 
 
 if __name__ == "__main__":

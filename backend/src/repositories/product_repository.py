@@ -23,7 +23,10 @@ class GeneroRepository:
         return self.db.query(Genero).filter(func.lower(Genero.nombre) == nombre.lower()).first()
 
     def list_all(self) -> list[Genero]:
-        return self.db.query(Genero).order_by(Genero.nombre).all()
+        return self.list_all_query().all()
+
+    def list_all_query(self):
+        return self.db.query(Genero).order_by(Genero.nombre)
 
     def update(self, genero_id: int, nombre: str) -> Genero | None:
         genero = self.find_by_id(genero_id)
@@ -169,7 +172,11 @@ class ContenidoRepository:
         """Return the SQLAlchemy query object for pagination (used by service layer)."""
         return self._build_search_query(texto, tipo, genero_id, genero, clasificacion_edad, ordenar)
 
-    def top(self, limit: int = 10, genero: str | None = None) -> list[Contenido]:
+    def top_query(self, genero: str | None = None):
+        """Devuelve la query de los contenidos mas vistos sin ejecutar.
+
+        Pensada para que el router aplique paginacion encima.
+        """
         vista_contenido = aliased(Vista)
         vista_episodio = aliased(Vista)
         total_vistas = (
@@ -195,9 +202,10 @@ class ContenidoRepository:
         return (
             query.group_by(Contenido.id)
             .order_by(total_vistas.desc(), Contenido.titulo.asc())
-            .limit(limit)
-            .all()
         )
+
+    def top(self, limit: int = 10, genero: str | None = None) -> list[Contenido]:
+        return self.top_query(genero=genero).limit(limit).all()
 
     def recommendations_for_profile(
         self,

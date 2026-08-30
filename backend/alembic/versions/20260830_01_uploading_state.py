@@ -43,12 +43,28 @@ def upgrade():
         op.alter_column("media_jobs", "source_storage_key", existing_type=sa.String(), nullable=True)
 
     # 2) Reemplazar el CHECK de status para incluir UPLOADING.
-    op.drop_constraint("ck_media_job_status", "media_jobs", type_="check")
-    op.create_check_constraint(
-        "ck_media_job_status",
-        "media_jobs",
-        f"status IN {MEDIA_JOB_STATUSES_WITH_UPLOADING!r}",
-    )
+    #    Idempotente: si la tabla fue creada por Base.metadata.create_all
+    #    con el modelo actual, el CHECK ya incluye UPLOADING y el
+    #    drop+create es innecesario. Chequeamos los valores
+    #    permitidos via el inspector.
+    existing_check = inspector.get_check_constraints("media_jobs")
+    needs_check_update = True
+    for ck in existing_check:
+        if ck.get("name") == "ck_media_job_status":
+            sqltext = (ck.get("sqltext") or "").replace(" ", "").upper()
+            if "UPLOADING" in sqltext and "QUEUED" in sqltext:
+                needs_check_update = False
+            break
+    if needs_check_update:
+        # drop_constraint falla si el constraint no existe; cuidamos
+        # ese caso mirando la lista de check constraints.
+        if any(ck.get("name") == "ck_media_job_status" for ck in existing_check):
+            op.drop_constraint("ck_media_job_status", "media_jobs", type_="check")
+        op.create_check_constraint(
+            "ck_media_job_status",
+            "media_jobs",
+            f"status IN {MEDIA_JOB_STATUSES_WITH_UPLOADING!r}",
+        )
 
     # 3) Columna started_upload_at: cuando arranca el upload a MinIO,
     #    distinta de started_at (cuando el worker arranca a procesar).

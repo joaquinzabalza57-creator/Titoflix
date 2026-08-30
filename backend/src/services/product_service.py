@@ -197,6 +197,9 @@ class GeneroService:
     def list_all(self) -> list[GeneroResponseDTO]:
         return to_genero_response_list(self.genero_repo.list_all())
 
+    def list_all_query(self):
+        return self.genero_repo.list_all_query()
+
     def get_by_id(self, genero_id: int) -> GeneroResponseDTO:
         genero = self.genero_repo.find_by_id(genero_id)
         if not genero:
@@ -435,9 +438,9 @@ class ContenidoService:
     def top(self, genero: str | None = None) -> list[ContenidoResponseDTO]:
         contenidos = self.contenido_repo.top(limit=10, genero=genero)
         return to_contenido_response_list(contenidos)
-        
+
     def top_query(self, genero: str | None = None):
-        return self.contenido_repo.top_query(limit=10, genero=genero)
+        return self.contenido_repo.top_query(genero=genero)
 
     def recommendations(self, perfil_id: int) -> list[ContenidoResponseDTO]:
         perfil = self.perfil_repo.find_by_id(perfil_id)
