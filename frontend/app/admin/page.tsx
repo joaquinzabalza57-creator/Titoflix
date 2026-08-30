@@ -23,7 +23,7 @@ export default function AdminPage() {
       return;
     }
 
-    if (!account?.is_admin) {
+    if (account?.role !== "admin") {
       router.replace("/inicio");
       return;
     }
@@ -34,7 +34,7 @@ export default function AdminPage() {
     router.push("/login");
   };
 
-  if (isLoading || !account?.is_admin) {
+  if (isLoading || account?.role !== "admin") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Loader2 className="w-12 h-12 animate-spin text-primary" />

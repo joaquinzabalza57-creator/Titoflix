@@ -308,7 +308,7 @@ export type StoredAccount = {
   id?: number;
   email: string;
   plan?: "basico" | "estandar" | "premium";
-  is_admin: boolean;
+  role: "user" | "admin";
 };
 
 export function isAuthenticated(): boolean {

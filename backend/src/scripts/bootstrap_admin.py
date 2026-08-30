@@ -14,6 +14,6 @@ with SessionLocal() as db:
         account = Cuenta(email=args.email.lower(), password_hash=hash_password(args.password), plan="premium")
         db.add(account)
     else: account.password_hash = hash_password(args.password)
-    account.is_admin = True; account.role = "admin"; account.email_verified = True
+    account.role = "admin"; account.email_verified = True
     db.commit()
     print(f"Administrador listo: {account.email}")

@@ -87,7 +87,7 @@ NEXT_PUBLIC_BACKEND_URL=http://[IP_LOCAL]:8000
 
 ## Consola admin
 
-La ruta `/admin` solo permite cuentas con `is_admin=true`.
+La ruta `/admin` solo permite cuentas con `role="admin"`.
 
 El admin principal hardcodeado es la cuenta ID `1`. Solo esa cuenta ve la pestaña `Permisos`, donde puede activar o quitar permisos admin a otras cuentas. No puede quitarse admin a si misma.
 

@@ -39,13 +39,14 @@ id PK
 email UK
 password_hash
 plan
-is_admin
+role: user | admin
 fecha_alta
 ```
 
 Reglas:
 
 - `plan` debe ser `basico`, `estandar` o `premium`.
+- `role` debe ser `user` o `admin`; es la unica fuente de verdad para autorizacion admin.
 - la cuenta admin principal se mantiene con ID `1`.
 - solo el admin principal puede cambiar permisos admin de otras cuentas.
 

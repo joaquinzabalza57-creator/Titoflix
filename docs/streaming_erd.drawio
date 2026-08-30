@@ -16,7 +16,7 @@
           <mxGeometry x="1340" y="30" width="410" height="1030" as="geometry"/>
         </mxCell>
 
-        <mxCell id="cuentas" value="CUENTAS&#xa;--------------------&#xa;id PK&#xa;email UK&#xa;password_hash&#xa;plan: basico|estandar|premium&#xa;is_admin&#xa;fecha_alta" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#b7d7ff;strokeColor=#2f6eb3;fontStyle=1;align=left;spacing=10;" vertex="1" parent="1">
+        <mxCell id="cuentas" value="CUENTAS&#xa;--------------------&#xa;id PK&#xa;email UK&#xa;password_hash&#xa;plan: basico|estandar|premium&#xa;role: user|admin&#xa;fecha_alta" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#b7d7ff;strokeColor=#2f6eb3;fontStyle=1;align=left;spacing=10;" vertex="1" parent="1">
           <mxGeometry x="70" y="100" width="340" height="190" as="geometry"/>
         </mxCell>
         <mxCell id="perfiles" value="PERFILES&#xa;--------------------&#xa;id PK&#xa;cuenta_id FK&#xa;nombre&#xa;pin&#xa;pin_intentos_fallidos&#xa;pin_bloqueado_hasta&#xa;es_infantil&#xa;avatar" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d6eaff;strokeColor=#2f6eb3;fontStyle=1;align=left;spacing=10;" vertex="1" parent="1">

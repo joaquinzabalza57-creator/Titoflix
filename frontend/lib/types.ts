@@ -4,15 +4,14 @@ export interface User {
   id: number;
   username: string;
   email: string;
-  is_admin?: boolean;
+  role?: "user" | "admin";
 }
 
 export interface AuthAccount {
   id: number;
   email: string;
   plan: "basico" | "estandar" | "premium";
-  is_admin: boolean;
-  role?: "user" | "admin";
+  role: "user" | "admin";
   email_verified?: boolean;
 }
 
@@ -110,8 +109,7 @@ export interface AuthResponse {
   access_token: string;
   token_type: string;
   id?: number;
-  is_admin?: boolean;
-  role?: string;
+  role?: "user" | "admin";
   email?: string;
   plan?: "basico" | "estandar" | "premium";
   user?: User;

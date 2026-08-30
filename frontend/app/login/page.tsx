@@ -60,7 +60,7 @@ export default function LoginPage() {
     if (authLoading) return;
     
     if (authIsAuthenticated && account) {
-      if (account.is_admin) {
+      if (account.role === "admin") {
         router.replace("/admin");
       } else {
         router.replace("/perfiles");
@@ -92,11 +92,10 @@ export default function LoginPage() {
         id: response.id!,
         email: response.email || email,
         plan: response.plan || "basico",
-        is_admin: Boolean(response.is_admin),
-        role: response.role as "user" | "admin" | undefined,
+        role: (response.role as "user" | "admin" | undefined) ?? "user",
       });
 
-      if (response.is_admin) {
+      if (response.role === "admin") {
         router.push("/admin");
       } else {
         router.push("/perfiles");
@@ -162,7 +161,6 @@ export default function LoginPage() {
         id: response.id!,
         email: response.email || "admin",
         plan: response.plan || "premium",
-        is_admin: true,
         role: "admin",
       });
 

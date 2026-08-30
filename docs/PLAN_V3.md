@@ -31,7 +31,7 @@ Backend ya está mayormente hecho (endpoints de verify/resend/forgot/reset, refr
 
 - `frontend/lib/api.ts`: guardar el access token en memoria (no localStorage); renovar silenciosamente con `/auth/refresh` ante 401; logout vía API que borra la cookie.
 - UI: pantalla "verificá tu email" + reenviar; login exige `email_verified`; flujo forgot/reset password.
-- Migrar la decisión de admin de `is_admin` a `role`; mantener `admin-login` solo si hace falta.
+- ~~Migrar la decisión de admin de `is_admin` a `role`~~ (hecho: `role` es la unica fuente de verdad, columna `is_admin` eliminada por la migracion `20260828_01_is_admin_to_role`); mantener `admin-login` solo si hace falta.
 - UI de sesiones activas (ver/revocar dispositivos) en settings de cuenta.
 - Restringir CORS por entorno; `COOKIE_SECURE=true` fuera de development.
 

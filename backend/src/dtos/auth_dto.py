@@ -15,7 +15,7 @@ class TokenDTO(BaseModel):
     access_token: str
     token_type: str = "bearer"
     id: int | None = None
-    is_admin: bool = False
+    role: str = "user"
     email: str | None = None
     plan: str | None = None
 
@@ -24,7 +24,7 @@ class AuthAccountDTO(BaseModel):
     id: int
     email: str
     plan: str
-    is_admin: bool
+    role: str = "user"
 
 
 class PinDTO(BaseModel):

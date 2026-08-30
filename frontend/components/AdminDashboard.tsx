@@ -716,7 +716,7 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
     try {
       const updated = await apiRequest<AuthAccount>(`/cuentas/${target.id}/admin`, {
         method: "PUT",
-        body: JSON.stringify({ is_admin: isAdmin }),
+        body: JSON.stringify({ role: isAdmin ? "admin" : "user" }),
       });
       setCuentas((current) => current.map((cuenta) => (cuenta.id === updated.id ? updated : cuenta)));
       showOk(isAdmin ? `${target.email} ahora es admin` : `${target.email} ya no es admin`);

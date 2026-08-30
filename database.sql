@@ -3,7 +3,7 @@ CREATE TABLE cuentas (
     email VARCHAR UNIQUE NOT NULL,
     password_hash VARCHAR NOT NULL,
     plan VARCHAR NOT NULL CHECK (plan IN ('basico', 'estandar', 'premium')),
-    is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+    role VARCHAR NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
     fecha_alta TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -130,11 +130,11 @@ CREATE TABLE descargas (
     )
 );
 
-INSERT INTO cuentas (email, password_hash, plan, is_admin) VALUES
-('admin@titoflix.local', 'hash-admin', 'premium', TRUE),
-('ana@mail.com', 'hash-ana', 'premium', FALSE),
-('bruno@mail.com', 'hash-bruno', 'estandar', FALSE),
-('carla@mail.com', 'hash-carla', 'basico', FALSE),
+INSERT INTO cuentas (email, password_hash, plan, role) VALUES
+('admin@titoflix.local', 'hash-admin', 'premium', 'admin'),
+('ana@mail.com', 'hash-ana', 'premium', 'user'),
+('bruno@mail.com', 'hash-bruno', 'estandar', 'user'),
+('carla@mail.com', 'hash-carla', 'basico', 'user'),
 ('diego@mail.com', 'hash-diego', 'premium', FALSE);
 
 INSERT INTO perfiles (cuenta_id, nombre, es_infantil) VALUES

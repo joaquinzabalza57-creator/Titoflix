@@ -48,9 +48,14 @@ def require_admin(current_user: Cuenta = Depends(get_current_user_from_swagger))
     return current_user
 
 
+def is_admin_user(cuenta: Cuenta) -> bool:
+    """Fuente unica para la verificacion de admin. Deriva de `role`."""
+    return cuenta.role == "admin"
+
+
 def get_owned_profile(perfil_id: int, current_user: Cuenta = Depends(get_current_user_from_swagger), db: Session = Depends(get_db)) -> Perfil:
     perfil = PerfilRepository(db).find_by_id(perfil_id)
-    if not perfil or (perfil.cuenta_id != current_user.id and not current_user.is_admin):
+    if not perfil or (perfil.cuenta_id != current_user.id and not is_admin_user(current_user)):
         raise UnauthorizedError("Perfil no autorizado")
     return perfil
 

@@ -39,6 +39,7 @@ from src.middlewares import (
     get_current_user_from_swagger,
     get_optional_current_user_from_swagger,
     get_owned_profile,
+    is_admin_user,
     require_admin,
 )
 from src.schemas.product_schema import (
@@ -279,7 +280,7 @@ def _validate_active_download(
     episodio_id: int | None = None,
 ) -> None:
     profile = db.query(Perfil).filter(Perfil.id == perfil_id).first()
-    if not profile or (profile.cuenta_id != current_user.id and not current_user.is_admin):
+    if not profile or (profile.cuenta_id != current_user.id and not is_admin_user(current_user)):
         raise UnauthorizedError("Perfil no autorizado")
 
     descarga = db.query(Descarga).filter(Descarga.id == descarga_id).first()
@@ -522,7 +523,7 @@ def get_contenido_playback(
 ):
     if perfil_id is not None:
         profile = db.query(Perfil).filter(Perfil.id == perfil_id).first()
-        if not profile or (profile.cuenta_id != current_user.id and not current_user.is_admin):
+        if not profile or (profile.cuenta_id != current_user.id and not is_admin_user(current_user)):
             raise UnauthorizedError("Perfil no autorizado")
     video = ContenidoService(db).get_video_source(
         contenido_id,
@@ -754,7 +755,7 @@ def get_episodio_playback(
 ):
     if perfil_id is not None:
         profile = db.query(Perfil).filter(Perfil.id == perfil_id).first()
-        if not profile or (profile.cuenta_id != current_user.id and not current_user.is_admin):
+        if not profile or (profile.cuenta_id != current_user.id and not is_admin_user(current_user)):
             raise UnauthorizedError("Perfil no autorizado")
     video = EpisodioService(db).get_video_source(
         episodio_id,

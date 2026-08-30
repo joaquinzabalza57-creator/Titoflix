@@ -24,19 +24,13 @@ def create_tables():
 
 
 def ensure_account_admin_column():
-    """Agrega is_admin a cuentas si la tabla ya existia antes de este cambio."""
-    inspector = inspect(engine)
-    if not inspector.has_table("cuentas"):
-        return
+    """DEPRECATED: la columna `is_admin` fue reemplazada por `role`.
 
-    column_names = {column["name"] for column in inspector.get_columns("cuentas")}
-    if "is_admin" in column_names:
-        return
-
-    with engine.begin() as connection:
-        connection.execute(
-            text("ALTER TABLE cuentas ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE")
-        )
+    Conservada solo para mantener la firma importable. No realiza ninguna
+    operacion. La columna `role` queda en manos de la migracion
+    `20260828_01_is_admin_to_role` y de `bootstrap_admin.py`.
+    """
+    return None
 
 
 def ensure_profile_pin_lock_columns():

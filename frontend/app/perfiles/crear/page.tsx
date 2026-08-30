@@ -27,7 +27,7 @@ export default function CreateProfilePage() {
       return;
     }
 
-    if (account?.is_admin) {
+    if (account?.role === "admin") {
       router.replace("/admin");
       return;
     }

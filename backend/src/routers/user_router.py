@@ -11,10 +11,11 @@ from src.dtos import (
     UpdateCuentaDTO,
     UpdatePerfilDTO,
 )
-from src.middlewares import get_current_user_from_swagger, get_optional_current_user_from_swagger, require_admin
+from src.middlewares import get_current_user_from_swagger, get_optional_current_user_from_swagger, is_admin_user, require_admin
 from src.schemas.user_schema import (
     CreateCuentaSchema,
     CreatePerfilSchema,
+    UpdateCuentaRoleSchema,
     UpdateCuentaSchema,
     UpdatePerfilSchema,
 )
@@ -42,8 +43,8 @@ def create_user(
     """Crear una nueva cuenta de usuario."""
     dto = CreateCuentaDTO(**payload.model_dump())
 
-    if dto.is_admin and (not current_user or current_user.id != ROOT_ADMIN_ID):
-        raise ForbiddenError("Solo el admin principal puede crear cuentas admin")
+    # El rol admin solo puede asignarse mediante bootstrap_admin.py o el endpoint
+    # de cambio de permisos; no se acepta en el alta publica.
 
     return CuentaService(db).create(dto)
 
@@ -79,7 +80,7 @@ def create_profile(
     payload_data = payload.model_dump()
     requested_account_id = payload_data.pop("cuenta_id", None)
 
-    if requested_account_id is not None and requested_account_id != current_user.id and not current_user.is_admin:
+    if requested_account_id is not None and requested_account_id != current_user.id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para crear un perfil en otra cuenta")
 
     target_account_id = requested_account_id or current_user.id
@@ -94,7 +95,7 @@ def list_profiles_by_user(
     db: Session = Depends(get_db),
 ):
     """Listar todos los perfiles de una cuenta."""
-    if current_user.id != user_id and not current_user.is_admin:
+    if current_user.id != user_id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para ver estos perfiles")
     return PerfilService(db).list_by_cuenta(user_id)
 
@@ -107,7 +108,7 @@ def get_profile(
 ):
     """Obtener los datos de un perfil por ID."""
     perfil = PerfilService(db).get_by_id(profile_id)
-    if current_user.id != perfil.cuenta_id and not current_user.is_admin:
+    if current_user.id != perfil.cuenta_id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para ver este perfil")
     return perfil
 
@@ -121,7 +122,7 @@ def update_profile(
 ):
     """Actualizar un perfil."""
     perfil = PerfilService(db).get_by_id(profile_id)
-    if current_user.id != perfil.cuenta_id and not current_user.is_admin:
+    if current_user.id != perfil.cuenta_id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para actualizar este perfil")
     dto = UpdatePerfilDTO(**payload.model_dump(exclude_unset=True))
     return PerfilService(db).update(profile_id, dto)
@@ -135,7 +136,7 @@ def delete_profile(
 ):
     """Eliminar un perfil."""
     perfil = PerfilService(db).get_by_id(profile_id)
-    if current_user.id != perfil.cuenta_id and not current_user.is_admin:
+    if current_user.id != perfil.cuenta_id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para eliminar este perfil")
     PerfilService(db).delete(profile_id)
 
@@ -147,7 +148,7 @@ def get_user(
     db: Session = Depends(get_db),
 ):
     """Obtener los datos de una cuenta específica por ID."""
-    if current_user.id != user_id and not current_user.is_admin:
+    if current_user.id != user_id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para ver esta cuenta")
     return CuentaService(db).get_by_id(user_id)
 
@@ -160,15 +161,13 @@ def update_user(
     db: Session = Depends(get_db),
 ):
     """Actualizar una cuenta de usuario."""
-    if current_user.id != user_id and not current_user.is_admin:
+    if current_user.id != user_id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para actualizar esta cuenta")
 
     payload_data = payload.model_dump(exclude_unset=True)
-    if "is_admin" in payload_data:
-        if current_user.id != ROOT_ADMIN_ID:
-            raise ForbiddenError("Solo el admin principal puede cambiar permisos de admin")
-        if user_id == ROOT_ADMIN_ID and payload_data["is_admin"] is False:
-            raise ForbiddenError("No se puede quitar permisos al admin principal")
+    # `role` solo se acepta en el endpoint dedicado; aqui se ignora silenciosamente
+    # para que llamadas accidentales no promuevan cuentas.
+    payload_data.pop("role", None)
 
     dto = UpdateCuentaDTO(**payload_data)
     return CuentaService(db).update(user_id, dto)
@@ -177,18 +176,15 @@ def update_user(
 @router.put("/{user_id}/admin", response_model=CuentaResponseDTO)
 def update_user_admin_permission(
     user_id: int,
-    payload: UpdateCuentaSchema,
+    payload: UpdateCuentaRoleSchema,
     _root_admin: Cuenta = Depends(require_root_admin),
     db: Session = Depends(get_db),
 ):
-    """Permite al admin principal activar o quitar permisos admin."""
-    payload_data = payload.model_dump(exclude_unset=True)
-    if "is_admin" not in payload_data or len(payload_data) != 1:
-        raise ForbiddenError("Solo se puede cambiar el permiso admin desde esta accion")
-    if user_id == ROOT_ADMIN_ID and payload_data["is_admin"] is False:
+    """Permite al admin principal cambiar el rol de otra cuenta."""
+    if user_id == ROOT_ADMIN_ID and payload.role != "admin":
         raise ForbiddenError("No se puede quitar permisos al admin principal")
 
-    dto = UpdateCuentaDTO(is_admin=payload_data["is_admin"])
+    dto = UpdateCuentaDTO(role=payload.role)
     return CuentaService(db).update(user_id, dto)
 
 
@@ -199,7 +195,7 @@ def delete_user(
     db: Session = Depends(get_db),
 ):
     """Eliminar una cuenta de usuario."""
-    if current_user.id != user_id and not current_user.is_admin:
+    if current_user.id != user_id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para eliminar esta cuenta")
     if user_id == ROOT_ADMIN_ID:
         raise ForbiddenError("No se puede eliminar el admin principal")

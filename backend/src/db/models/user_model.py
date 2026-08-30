@@ -12,8 +12,7 @@ class Cuenta(Base):                                           # Modelo de datos 
     email = Column(String, unique=True, nullable=False)       # Email único para inicio de sesión
     password_hash = Column(String, nullable=False)
     plan = Column(String, nullable=False)                     # Tipo de plan suscrito (ej. básico, premium)
-    is_admin = Column(Boolean, default=False, nullable=False)  # Permite administrar catálogo sin perfil
-    role = Column(String, nullable=False, default="user", server_default="user")
+    role = Column(String, nullable=False, default="user", server_default="user")  # Fuente unica de autorizacion: 'admin' o 'user'
     email_verified = Column(Boolean, nullable=False, default=False, server_default="false")
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
     fecha_alta = Column(DateTime, server_default=func.now())  # Fecha y hora de creación automática

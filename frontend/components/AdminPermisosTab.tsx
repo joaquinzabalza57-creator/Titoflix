@@ -41,7 +41,7 @@ export function AdminPermisosTab({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="truncate text-sm font-semibold text-foreground">{cuenta.email}</p>
-                    {cuenta.is_admin && (
+                    {cuenta.role === "admin" && (
                       <span className="inline-flex items-center gap-1 rounded bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary">
                         <ShieldCheck size={12} />
                         Admin
@@ -59,7 +59,7 @@ export function AdminPermisosTab({
                     {saving ? <Loader2 size={16} className="animate-spin text-muted-foreground" /> : null}
                     <input
                       type="checkbox"
-                      checked={cuenta.is_admin}
+                      checked={cuenta.role === "admin"}
                       disabled={saving || deleting || isPrincipal}
                       onChange={(event) => handleAdminPermissionChange(cuenta, event.target.checked)}
                       className="h-5 w-5 accent-[var(--primary)] disabled:opacity-50"

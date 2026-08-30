@@ -110,7 +110,7 @@ Body:
 
 ```json
 {
-  "is_admin": true
+  "role": "admin"
 }
 ```
 
