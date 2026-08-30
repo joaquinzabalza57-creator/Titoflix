@@ -143,8 +143,3 @@ def process_media_job(job_id: str):
         except Exception as exc:
             job_repo.mark_failed(job_id, str(exc)[:500])
             raise
-
-
-# Al arrancar el proceso (API o worker) se recuperan jobs huerfanos: los jobs que
-# quedaron en PROCESSING por un crash vuelven a QUEUED y se re-encolan.
-reset_stale_processing_jobs()

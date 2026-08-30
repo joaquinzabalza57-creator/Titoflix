@@ -52,6 +52,8 @@ Backend ya está mayormente hecho (endpoints de verify/resend/forgot/reset, refr
 
 **Termina cuando:** una subida devuelve rápido un job; el worker reintenta fallos controlados; reiniciar API/worker no corrompe estados; limpieza según política.
 
+- ~~Reiniciar API/worker no corrompe estados.~~ `reset_stale_processing_jobs` ahora corre solo en startup explicito: la API lo dispara en su FastAPI lifespan, el worker en `src.worker_main` antes de pasarle el control a dramatiq. Antes el reset era un efecto secundario de `import src.workers` y se disparaba tambien en la API cada vez que el primer upload hacia `from src.workers import process_media_job`, causando doble reencolo de jobs stale entre procesos.
+
 ---
 
 ## Fase C — HLS adaptativo + entrega por gateway

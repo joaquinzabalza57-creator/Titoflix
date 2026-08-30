@@ -1,4 +1,7 @@
 
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -12,9 +15,27 @@ from src.routers import asset_router, auth_router, product_router, user_router
 from src.utils.errors import AppError
 
 
+logger = logging.getLogger(__name__)
 API_PREFIX = "/api/v1"
 
-app = FastAPI(title="Titoflix API", version="1.0.0", redirect_slashes=False)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Startup/shutdown de la API. Reemplaza @app.on_event('startup')."""
+    validate_runtime_settings()
+    # Recuperar jobs huerfanos: PROCESSING -> QUEUED + reencolar,
+    # UPLOADING -> FAILED (subida interrumpida por crash).
+    try:
+        from src.workers import reset_stale_processing_jobs
+        reset_stale_processing_jobs()
+    except Exception:
+        # No es fatal: si la API arranca pero la BD tiene problemas,
+        # los jobs quedaran para la proxima corrida.
+        logger.exception("reset_stale_processing_jobs fallo en startup")
+    yield
+
+
+app = FastAPI(title="Titoflix API", version="1.0.0", redirect_slashes=False, lifespan=lifespan)
 
 # Initialize Redis connection
 redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
@@ -50,11 +71,6 @@ app.include_router(auth_router.router, prefix=API_PREFIX)
 app.include_router(asset_router.router, prefix=API_PREFIX)
 app.include_router(user_router.router, prefix=API_PREFIX)
 app.include_router(product_router.router, prefix=API_PREFIX)
-
-
-@app.on_event("startup")
-def startup():
-    validate_runtime_settings()
 
 
 @app.get("/health")
