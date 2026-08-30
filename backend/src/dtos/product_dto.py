@@ -30,7 +30,7 @@ class MediaJobResponseDTO(BaseModel):
     media_type: str
     target_id: int
     status: str
-    source_storage_key: str
+    source_storage_key: str | None = None
     error: str | None = None
     attempts: int = 0
     progress: int = 0

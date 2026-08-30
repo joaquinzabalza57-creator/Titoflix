@@ -843,8 +843,11 @@ class MediaJobService:
     def list_recent(self, limit: int = 50) -> list[MediaJobResponseDTO]:
         return [
             MediaJobResponseDTO.model_validate(job)
-            for job in self.media_job_repo.list_recent(limit)
+            for job in self.media_job_repo.list_recent_query(limit=limit).all()
         ]
+
+    def list_recent_query(self, limit: int = 50):
+        return self.media_job_repo.list_recent_query(limit=limit)
 
     def get(self, job_id: str) -> MediaJobResponseDTO:
         job = self.media_job_repo.find_by_id(job_id)

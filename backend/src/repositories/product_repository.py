@@ -416,12 +416,10 @@ class MediaJobRepository:
         return self.db.query(MediaJob).filter(MediaJob.id == job_id).first()
 
     def list_recent(self, limit: int = 50) -> list[MediaJob]:
-        return (
-            self.db.query(MediaJob)
-            .order_by(MediaJob.created_at.desc())
-            .limit(limit)
-            .all()
-        )
+        return self.list_recent_query(limit=limit).all()
+
+    def list_recent_query(self, limit: int = 50):
+        return self.db.query(MediaJob).order_by(MediaJob.created_at.desc()).limit(limit)
 
     def find_ready_with_original(self, older_than) -> list[MediaJob]:
         """Devuelve jobs READY con original en MinIO terminado antes de `older_than`.

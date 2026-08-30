@@ -403,21 +403,42 @@ class VideoProcessingService:
             raise ConflictError("No se pudo convertir el video con FFmpeg")
 
     def _extract_thumbnail(self, source_path: Path, output_path: Path, duration_seconds: float) -> bytes:
-        seek_second = max(1, int(random.uniform(duration_seconds * 0.1, duration_seconds * 0.75)))
-        command = [
-            "ffmpeg",
-            "-y",
-            "-ss",
-            str(seek_second),
-            "-i",
-            str(source_path),
-            "-frames:v",
-            "1",
-            "-q:v",
-            "3",
-            str(output_path),
-        ]
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
-        if result.returncode != 0 or not output_path.exists():
-            raise ConflictError("No se pudo generar la miniatura del video")
-        return output_path.read_bytes()
+        # La miniatura es opcional en el sentido de que un video valido
+        # puede fallar el seek si es muy corto o si el keyframe esta
+        # lejos del punto pedido. Probamos varios puntos hasta que uno
+        # funcione; si ninguno da, devolvemos bytes vacios en lugar de
+        # tirar el job entero.
+        if duration_seconds and duration_seconds > 0.5:
+            max_seek = max(0.5, duration_seconds * 0.75)
+            min_seek = min(0.5, duration_seconds * 0.1)
+            seek_points = [random.uniform(min_seek, max_seek) for _ in range(3)]
+        else:
+            seek_points = [0.0]
+
+        last_error: subprocess.CompletedProcess | None = None
+        for seek in seek_points:
+            command = [
+                "ffmpeg",
+                "-y",
+                "-ss",
+                f"{seek:.2f}",
+                "-i",
+                str(source_path),
+                "-frames:v",
+                "1",
+                "-q:v",
+                "3",
+                str(output_path),
+            ]
+            result = subprocess.run(command, capture_output=True, text=True, check=False)
+            last_error = result
+            if result.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
+                return output_path.read_bytes()
+
+        # Si llegamos aca, no pudimos generar la miniatura. Para un video
+        # corto (< 1s) o un container raro eso es tolerable: el resto del
+        # procesamiento (variantes, HLS) ya quedo. Devolvemos None y
+        # dejamos que el caller siga.
+        if last_error is not None:
+            print(f"warning: thumbnail extraction failed for {source_path}: {last_error.stderr[-200:] if last_error.stderr else 'no stderr'}")
+        return None
