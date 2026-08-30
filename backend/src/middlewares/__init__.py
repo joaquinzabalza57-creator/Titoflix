@@ -7,6 +7,7 @@ from .auth_middleware import (
     get_owned_profile,
     get_user_from_authorization,
     get_user_from_token,
+    is_admin_user,
     perfil_auth_scheme,
     require_admin,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "get_owned_profile",
     "get_user_from_authorization",
     "get_user_from_token",
+    "is_admin_user",
     "perfil_auth_scheme",
     "require_admin",
 ]
