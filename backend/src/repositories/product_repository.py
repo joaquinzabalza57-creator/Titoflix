@@ -387,13 +387,18 @@ class MediaJobRepository:
         self,
         media_type: str,
         target_id: int,
-        source_storage_key: str,
+        source_storage_key: str | None = None,
+        status: str = "QUEUED",
+        started_upload_at: bool = False,
     ) -> MediaJob:
         job = MediaJob(
             media_type=media_type,
             target_id=target_id,
             source_storage_key=source_storage_key,
+            status=status,
         )
+        if started_upload_at:
+            job.started_upload_at = func.now()
         self.db.add(job)
         self.db.commit()
         self.db.refresh(job)
@@ -421,6 +426,24 @@ class MediaJobRepository:
         self.db.commit()
         self.db.refresh(job)
         return job
+
+    def mark_uploading_done(self, job_id: str, source_storage_key: str) -> MediaJob | None:
+        """Transiciona UPLOADING -> QUEUED tras el PUT exitoso en MinIO."""
+        return self.update_fields(
+            job_id,
+            status="QUEUED",
+            source_storage_key=source_storage_key,
+            started_upload_at=None,
+        )
+
+    def mark_uploading_failed(self, job_id: str, error: str) -> MediaJob | None:
+        """Transiciona UPLOADING -> FAILED cuando falla el PUT a MinIO."""
+        return self.update_fields(
+            job_id,
+            status="FAILED",
+            error=error,
+            finished_at=func.now(),
+        )
 
     def mark_processing(self, job_id: str) -> MediaJob | None:
         return self.update_fields(
@@ -458,6 +481,28 @@ class MediaJobRepository:
             job.status = "QUEUED"
             job.error = None
             job.started_at = None
+        if stale:
+            self.db.commit()
+            for job in stale:
+                self.db.refresh(job)
+        return stale
+
+    def reset_stale_uploading(self) -> list[MediaJob]:
+        """Marca como FAILED los jobs en UPLOADING de procesos que se cayeron.
+
+        No se reencolan: el PUT a MinIO quedo incompleto y volver a
+        intentarlo apuntaria a un objeto parcial. Requiere que el admin
+        suba de nuevo el video.
+        """
+        stale = (
+            self.db.query(MediaJob)
+            .filter(MediaJob.status == "UPLOADING")
+            .all()
+        )
+        for job in stale:
+            job.status = "FAILED"
+            job.error = "Subida a MinIO interrumpida (crash de la API)"
+            job.finished_at = func.now()
         if stale:
             self.db.commit()
             for job in stale:

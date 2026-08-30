@@ -65,22 +65,54 @@ class VideoSourceDTO(BaseModel):
     hls_storage_key: str | None = None
 
 
-def _enqueue_media_job(
+def _upload_to_minio_with_job(
     db: Session,
+    storage: StorageService,
     media_type: str,
     target_id: int,
-    source_storage_key: str,
-) -> str:
-    """Guarda el original en el job y encola la transcodificacion en el worker."""
+    video_file,
+    filename: str,
+    parent_folder_id: str,
+) -> tuple[str, str]:
+    """Sube el video a MinIO bajo el tracking de un media_job.
+
+    Crea la fila en estado UPLOADING antes del PUT. Si el PUT termina
+    bien, transiciona a QUEUED y encola el worker. Si falla, transiciona
+    a FAILED con el mensaje y trata de borrar el objeto parcial (best
+    effort). Devuelve (job_id, source_storage_key).
+
+    Asume que el caller ya valido el video_file (MIME/tamano). Esto
+    evita acoplar la funcion a los validadores especificos de cada
+    servicio (Contenido vs Episodio).
+    """
     from src.workers import process_media_job  # import perezoso: evita efectos al importar la API
 
-    job = MediaJobRepository(db).create(
+    job_repo = MediaJobRepository(db)
+    job = job_repo.create(
         media_type=media_type,
         target_id=target_id,
-        source_storage_key=source_storage_key,
+        status="UPLOADING",
+        started_upload_at=True,
     )
+    try:
+        original = storage.upload_video(
+            video_file,
+            filename,
+            video_file.content_type or "video/mp4",
+            parent_folder_id,
+        )
+    except Exception as exc:
+        # Si la fila quedo en UPLOADING y el PUT fallo, marcamos FAILED
+        # con un mensaje acotado. Best-effort cleanup del objeto parcial.
+        job_repo.mark_uploading_failed(job.id, f"PUT a MinIO fallo: {exc}"[:500])
+        try:
+            storage.delete_object(getattr(original, "object_key", None))
+        except Exception:
+            pass
+        raise
+    job_repo.mark_uploading_done(job.id, original.object_key)
     process_media_job.send(job.id)
-    return job.id
+    return job.id, original.object_key
 
 
 class GeneroService:
@@ -152,21 +184,6 @@ class ContenidoService:
 
         storage = StorageService()
         folder_id = storage.create_folder(dto.titulo)
-        source_key = None
-
-        if dto.tipo == "pelicula":
-            if video_file is None:
-                raise ConflictError("Una pelicula debe incluir un archivo de video")
-            self._validate_video_file(video_file)
-            original = storage.upload_video(
-                video_file,
-                f"{dto.titulo}-original",
-                video_file.content_type or "video/mp4",
-                folder_id,
-            )
-            source_key = original.object_key
-        elif video_file is not None:
-            raise ConflictError("Las series no llevan video directo; carga videos en sus episodios")
 
         contenido = self.contenido_repo.create(
             titulo=dto.titulo,
@@ -182,19 +199,32 @@ class ContenidoService:
             video_size=None,
             portada_url=None,
         )
+
+        job_id: str | None = None
+        if dto.tipo == "pelicula":
+            if video_file is None:
+                raise ConflictError("Una pelicula debe incluir un archivo de video")
+            self._validate_video_file(video_file)
+            job_id, _source_key = _upload_to_minio_with_job(
+                db=self.db,
+                storage=storage,
+                media_type="pelicula",
+                target_id=contenido.id,
+                video_file=video_file,
+                filename=f"{dto.titulo}-original",
+                parent_folder_id=folder_id,
+            )
+        elif video_file is not None:
+            raise ConflictError("Las series no llevan video directo; carga videos en sus episodios")
+
         if portada_file is not None:
             portada_url = self._store_portada(portada_file, contenido.id)
             contenido = self.contenido_repo.update(contenido.id, portada_url=portada_url) or contenido
 
         response = to_contenido_response(contenido)
-        if source_key:
+        if job_id is not None:
             # El procesamiento es asincrono: el worker transcodifica y publica el video.
-            response.processing_job_id = _enqueue_media_job(
-                self.db,
-                "pelicula",
-                contenido.id,
-                source_key,
-            )
+            response.processing_job_id = job_id
         return response
 
     def get_by_id(self, contenido_id: int) -> ContenidoResponseDTO:
@@ -284,6 +314,7 @@ class ContenidoService:
             require_generos=False,
         )
 
+        job_id: str | None = None
         if video_file is not None:
             if contenido_actual.tipo != "pelicula":
                 raise ConflictError("Las series no llevan video directo; cambia el video desde sus episodios")
@@ -292,15 +323,16 @@ class ContenidoService:
             parent_folder_id = contenido_actual.storage_folder_id or storage.create_folder(
                 fields.get("titulo", contenido_actual.titulo)
             )
-            original = storage.upload_video(
-                video_file,
-                f"{contenido_actual.titulo}-original",
-                video_file.content_type or "video/mp4",
-                parent_folder_id,
-            )
             fields["storage_folder_id"] = parent_folder_id
-        else:
-            original = None
+            job_id, _source_key = _upload_to_minio_with_job(
+                db=self.db,
+                storage=storage,
+                media_type="pelicula",
+                target_id=contenido_actual.id,
+                video_file=video_file,
+                filename=f"{contenido_actual.titulo}-original",
+                parent_folder_id=parent_folder_id,
+            )
 
         if portada_file is not None:
             portada_url = self._store_portada(portada_file, contenido_id)
@@ -309,14 +341,9 @@ class ContenidoService:
 
         contenido = self.contenido_repo.update(contenido_id, **fields)
         response = to_contenido_response(contenido)
-        if original is not None:
+        if job_id is not None:
             # El reemplazo del video es asincrono: se conserva el video actual hasta que el worker termine.
-            response.processing_job_id = _enqueue_media_job(
-                self.db,
-                "pelicula",
-                contenido.id,
-                original.object_key,
-            )
+            response.processing_job_id = job_id
         return response
 
     def delete(self, contenido_id: int) -> None:
@@ -558,12 +585,6 @@ class EpisodioService:
             name=f"Episodio {dto.numero} - {dto.titulo}",
             parent_folder_id=temporada.storage_folder_id,
         )
-        original = storage.upload_video(
-            video_file,
-            f"Episodio {dto.numero} - {dto.titulo}-original",
-            video_file.content_type or "video/mp4",
-            episode_folder_id,
-        )
 
         episodio = self.episodio_repo.create(
             temporada_id=dto.temporada_id,
@@ -577,13 +598,18 @@ class EpisodioService:
             thumbnail_url=None,
         )
 
-        response = to_episodio_response(episodio)
-        response.processing_job_id = _enqueue_media_job(
-            self.db,
-            "episodio",
-            episodio.id,
-            original.object_key,
+        job_id, _source_key = _upload_to_minio_with_job(
+            db=self.db,
+            storage=storage,
+            media_type="episodio",
+            target_id=episodio.id,
+            video_file=video_file,
+            filename=f"Episodio {dto.numero} - {dto.titulo}-original",
+            parent_folder_id=episode_folder_id,
         )
+
+        response = to_episodio_response(episodio)
+        response.processing_job_id = job_id
         return response
 
     def list_by_temporada(self, temporada_id: int) -> list[EpisodioResponseDTO]:
@@ -614,7 +640,7 @@ class EpisodioService:
         if not episodio:
             raise NotFoundError("Episodio no encontrado")
 
-        original = None
+        job_id: str | None = None
         if video_file is not None:
             self._validate_video_file(video_file)
             storage = StorageService()
@@ -622,24 +648,22 @@ class EpisodioService:
                 name=f"Episodio {fields.get('numero', episodio.numero)} - {fields.get('titulo', episodio.titulo)}",
                 parent_folder_id=episodio.temporada.storage_folder_id,
             )
-            original = storage.upload_video(
-                video_file,
-                f"Episodio {fields.get('numero', episodio.numero)} - {fields.get('titulo', episodio.titulo)}-original",
-                video_file.content_type or "video/mp4",
-                episode_folder_id,
-            )
             fields["storage_folder_id"] = episode_folder_id
+            job_id, _source_key = _upload_to_minio_with_job(
+                db=self.db,
+                storage=storage,
+                media_type="episodio",
+                target_id=episodio.id,
+                video_file=video_file,
+                filename=f"Episodio {fields.get('numero', episodio.numero)} - {fields.get('titulo', episodio.titulo)}-original",
+                parent_folder_id=episode_folder_id,
+            )
 
         episodio = self.episodio_repo.update(episodio_id, **fields)
         response = to_episodio_response(episodio)
-        if original is not None:
+        if job_id is not None:
             # El reemplazo del video es asincrono: se conserva el video actual hasta que el worker termine.
-            response.processing_job_id = _enqueue_media_job(
-                self.db,
-                "episodio",
-                episodio.id,
-                original.object_key,
-            )
+            response.processing_job_id = job_id
         return response
 
     def delete(self, episodio_id: int) -> None:

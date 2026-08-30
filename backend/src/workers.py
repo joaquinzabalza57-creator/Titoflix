@@ -51,12 +51,19 @@ def _resolve_target(db, job):
 
 
 def reset_stale_processing_jobs() -> int:
-    """Devuelve a QUEUED los jobs que quedaron en PROCESSING por un crash del worker y los re-encola."""
+    """Devuelve a QUEUED los jobs que quedaron en PROCESSING por un crash del worker y los re-encola.
+
+    Ademas marca como FAILED los jobs que quedaron en UPLOADING: la API
+    se cayo a mitad de subida a MinIO y volver a intentarlo apuntaria a
+    un objeto parcial. El admin debe subir el video de nuevo.
+    """
     with SessionLocal() as db:
-        stale_jobs = MediaJobRepository(db).reset_stale_processing()
-    for job in stale_jobs:
+        job_repo = MediaJobRepository(db)
+        stale_processing = job_repo.reset_stale_processing()
+        stale_uploading = job_repo.reset_stale_uploading()
+    for job in stale_processing:
         process_media_job.send(job.id)
-    return len(stale_jobs)
+    return len(stale_processing) + len(stale_uploading)
 
 
 @dramatiq.actor(queue_name="media", max_retries=3)
@@ -67,9 +74,13 @@ def process_media_job(job_id: str):
         job = job_repo.find_by_id(job_id)
         if not job:
             return
-        # READY es terminal (no reprocesar). QUEUED/PROCESSING/FAILED se reprocesan:
-        # PROCESSING indica crash previo y FAILED un reintento de Dramatiq o manual.
+        # READY es terminal (no reprocesar). UPLOADING indica que el
+        # job llego a la cola antes de que terminara la subida; marcamos
+        # FAILED y dejamos que el admin lo reintente tras resubir el video.
         if job.status == "READY":
+            return
+        if job.status == "UPLOADING":
+            job_repo.mark_failed(job_id, "Job en UPLOADING al ser procesado; subida a MinIO no termino")
             return
 
         job_repo.mark_processing(job_id)

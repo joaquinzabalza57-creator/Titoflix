@@ -178,18 +178,22 @@ class MediaJob(Base):
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
     media_type = Column(String, nullable=False)          # 'pelicula' | 'episodio'
     target_id = Column(Integer, nullable=False)          # contenido_id o episodio_id
-    status = Column(String, nullable=False, default="QUEUED")  # QUEUED | PROCESSING | READY | FAILED
-    source_storage_key = Column(String, nullable=False)  # original en MinIO
+    status = Column(String, nullable=False, default="QUEUED")  # UPLOADING | QUEUED | PROCESSING | READY | FAILED
+    source_storage_key = Column(String, nullable=True)  # original en MinIO (NULL durante UPLOADING)
     error = Column(String, nullable=True)
     attempts = Column(Integer, nullable=False, default=0)
     progress = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
-    started_at = Column(DateTime, nullable=True)
+    started_upload_at = Column(DateTime, nullable=True)  # cuando arranca el PUT a MinIO
+    started_at = Column(DateTime, nullable=True)         # cuando el worker arranca a procesar
     finished_at = Column(DateTime, nullable=True)
 
     __table_args__ = (
-        CheckConstraint("status IN ('QUEUED', 'PROCESSING', 'READY', 'FAILED')", name="ck_media_job_status"),
+        CheckConstraint(
+            "status IN ('UPLOADING', 'QUEUED', 'PROCESSING', 'READY', 'FAILED')",
+            name="ck_media_job_status",
+        ),
         CheckConstraint("media_type IN ('pelicula', 'episodio')", name="ck_media_job_type"),
     )
 
