@@ -24,6 +24,8 @@ echo.
 echo --- Mantenimiento ---
 echo 12. Backup completo (PostgreSQL + MinIO)
 echo 13. Restaurar PostgreSQL desde backup
+echo 14. Limpiar originales en MinIO (jobs READY con mas de N dias)
+echo 15. Limpiar originales en MinIO (dry-run)
 echo 0. Salir
 echo.
 set /p option=Elegi una opcion: 
@@ -40,6 +42,8 @@ if "%option%"=="10" goto tunnel-logs
 if "%option%"=="11" goto tunnel-token
 if "%option%"=="12" goto backup-full
 if "%option%"=="13" goto restore
+if "%option%"=="14" goto cleanup-originals
+if "%option%"=="15" goto cleanup-originals-dry
 if "%option%"=="0" goto end
 goto menu
 
@@ -155,6 +159,18 @@ if not "%confirm%"=="CONFIRMAR" (
 echo Restaurando...
 docker compose exec -T postgres pg_restore -U postgres -d titoflix --clean --if-exists < "backups\%backupfile%"
 echo Restauracion completada.
+goto pausemenu
+
+:cleanup-originals
+call :docker || goto pausemenu
+echo Limpiando originales de MinIO de jobs READY con mas de MEDIA_ORIGINAL_RETENTION_DAYS dias...
+docker compose exec -T backend python -m src.scripts.cleanup_originals
+goto pausemenu
+
+:cleanup-originals-dry
+call :docker || goto pausemenu
+echo Listado (sin borrar) de originales que se eliminarian con la politica actual...
+docker compose exec -T backend python -m src.scripts.cleanup_originals --dry-run
 goto pausemenu
 
 :docker

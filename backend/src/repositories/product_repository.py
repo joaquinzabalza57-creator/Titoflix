@@ -415,6 +415,29 @@ class MediaJobRepository:
             .all()
         )
 
+    def find_ready_with_original(self, older_than) -> list[MediaJob]:
+        """Devuelve jobs READY con original en MinIO terminado antes de `older_than`.
+
+        Usado por `scripts/cleanup_originals.py` para liberar espacio.
+        Solo incluye jobs que efectivamente tienen source_storage_key (al
+       gunos ya pueden haber sido limpiados por corridas anteriores).
+        """
+        return (
+            self.db.query(MediaJob)
+            .filter(
+                MediaJob.status == "READY",
+                MediaJob.source_storage_key.isnot(None),
+                MediaJob.finished_at.isnot(None),
+                MediaJob.finished_at < older_than,
+            )
+            .order_by(MediaJob.finished_at.asc())
+            .all()
+        )
+
+    def clear_source_storage_key(self, job_id: str) -> MediaJob | None:
+        """Marca el original como eliminado (la fila sigue siendo READY)."""
+        return self.update_fields(job_id, source_storage_key=None)
+
     def update_fields(self, job_id: str, **fields) -> MediaJob | None:
         job = self.find_by_id(job_id)
         if not job:

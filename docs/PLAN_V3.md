@@ -45,7 +45,7 @@ Backend ya está mayormente hecho (endpoints de verify/resend/forgot/reset, refr
 
 - Worker Dramatiq real (hoy solo tiene `health_job`): la subida guarda el original en MinIO y encola; el worker transcodifica con reintentos.
 - ~~Modelos `media_items` / `media_jobs` / `media_renditions` (o evolucionar `video_variants`) con estados `UPLOADING/QUEUED/PROCESSING/READY/FAILED`, progreso y error seguro.~~ Hecho: `media_jobs` ahora incluye `UPLOADING` en el CHECK constraint (migracion `20260830_01_uploading_state`); los 4 call sites de upload pasan por `_upload_to_minio_with_job` que crea la fila `UPLOADING` antes del PUT a MinIO y transiciona a `QUEUED`/`FAILED`.
-- Política de calidad: FHD y QHD por defecto; 4K solo como experimento medido. Política de retención/limpieza de originales documentada.
+- Política de calidad: FHD y QHD por defecto; 4K solo como experimento medido. ~~Política de retención/limpieza de originales documentada.~~ Hecho: `backend/src/scripts/cleanup_originals.py` borra de MinIO los originales de jobs `READY` con `finished_at` anterior a `MEDIA_ORIGINAL_RETENTION_DAYS`; expuesto en `manager.bat` opciones 14 (real) y 15 (dry-run); documentado en `docs/V2_OPERATIONS.md`.
 - Subidas restringidas a admin desde LAN (no por Cloudflare).
 - Dashboard admin: estado del job, reintentos y error visible.
 - Mantener variantes MP4 actuales como legado reproducible hasta reprocesar.
