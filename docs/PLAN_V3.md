@@ -14,10 +14,10 @@ Límites a respetar: Cloudflare free = máx. 100 MB por request (las subidas van
 
 **Objetivo:** partir de una base reproducible y sin secretos en código.
 
-- Commitear y revisar el trabajo sin commitear de la rama `upgrade` (alembic, auth V2, worker, gateway, mailpit) y decidir merge a `main`.
+- Commitear y revisar el trabajo sin commitear de la rama `upgrade` (alembic, auth V2, worker, gateway, mailpit) y decidir merge a `main`. (commit `9587239`).
 - Confirmar que `docker compose up` levanta todo desde cero con Docker disponible; registrar prueba de CPU/RAM/disco/red de la laptop (aspirar a subida ≥ 35 Mbps para 5 streams).
-- Eliminar el admin fijo ID 1 (`ensure_default_admin_account`) y el `admin1234` del README/código; el único camino de admin es `scripts/bootstrap_admin.py` con credenciales desde entorno.
-- Confirmar que el backend no ejecuta `create_all`/`ALTER TABLE` en runtime (hoy `startup` solo valida settings; el Dockerfile corre `alembic upgrade head`).
+- ~~Eliminar el admin fijo ID 1 (`ensure_default_admin_account`) y el `admin1234` del README/código; el único camino de admin es `scripts/bootstrap_admin.py` con credenciales desde entorno.~~ Hecho: `ensure_default_admin_account` ya no existe; `bootstrap_admin.py` es el unico camino; los READMEs (root y `backend/`) ya no mencionan `admin1234`.
+- Confirmar que el backend no ejecuta `create_all`/`ALTER TABLE` en runtime (hoy `startup` solo valida settings; el Dockerfile corre `alembic upgrade head`). Pendiente: eliminar los helpers `ensure_*_columns` que viven en `db/connection.py` y migran su semantica a Alembic donde corresponda.
 
 **Termina cuando:** stack levantado desde cero, sin admin por defecto, sin mutaciones de esquema en runtime, y prueba de capacidad registrada.
 

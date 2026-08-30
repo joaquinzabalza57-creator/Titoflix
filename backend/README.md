@@ -96,9 +96,7 @@ GET /api/v1/auth/me
 
 Admin principal:
 
-- ID: `1`
-- Usuario default: `titoflix-admin`
-- Password default: `admin1234`
+No hay admin por defecto. El primer admin se crea con `python -m src.scripts.bootstrap_admin --email <email> --password <password>` (12+ caracteres). La cuenta queda con `role='admin'`, `plan='premium'` y `email_verified=true`, y queda como ID `1` al ser el primer registro.
 
 Solo el admin principal puede cambiar permisos admin:
 

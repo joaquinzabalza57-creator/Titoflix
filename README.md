@@ -108,26 +108,9 @@ Para el modo default con tunel, dejar `NEXT_PUBLIC_API_URL=/api/v1` y `NEXT_PUBL
 
 ## Cuenta admin
 
-Al arrancar, el backend crea o actualiza una cuenta admin principal fija con ID `1`.
+No existe un admin por defecto. El primer admin se crea explicitamente con `bootstrap_admin.py` (ver `manager.bat` opcion 5 o `docker compose exec backend python -m src.scripts.bootstrap_admin --email <email> --password <password>`). El password debe tener 12+ caracteres.
 
-- Usuario: `titoflix-admin`
-- Contrasena: `admin1234`
-- Plan: `premium`
-
-Login admin:
-
-```http
-POST /api/v1/auth/admin-login
-```
-
-```json
-{
-  "username": "titoflix-admin",
-  "password": "admin1234"
-}
-```
-
-Solo este admin principal puede administrar permisos admin de otras cuentas desde la pestaña `Permisos` de la consola. A este admin no se le pueden quitar permisos ni eliminar desde la API.
+La cuenta creada con ese script queda con `role='admin'` y `plan='premium'`, y es la unica cuenta autorizada a delegar permisos admin a otras cuentas desde la pestana `Permisos` de la consola. Al admin principal (ID `1`) no se le pueden quitar permisos ni eliminarlo desde la API.
 
 ## Funcionalidad principal
 
