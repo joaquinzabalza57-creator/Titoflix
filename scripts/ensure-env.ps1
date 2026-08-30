@@ -87,6 +87,13 @@ function New-JwtSecret {
     return [Convert]::ToBase64String($bytes)
 }
 
+function New-Secret {
+    $bytes = New-Object byte[] 24
+    $rng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new()
+    $rng.GetBytes($bytes)
+    return [Convert]::ToBase64String($bytes) -replace '\+','-' -replace '/','_' -replace '=',''
+}
+
 if (-not (Test-Path $envPath)) {
     if (-not (Test-Path $examplePath)) {
         Write-Error "No se encontro .env.example para crear .env."
@@ -117,6 +124,50 @@ if (Test-MissingOrPlaceholder $jwtSecret) {
     $jwtSecret = New-JwtSecret
     Set-EnvValue -Path $envPath -Key "JWT_SECRET" -Value $jwtSecret
     Write-Host "Se genero un JWT_SECRET nuevo para .env."
+}
+
+# Genera secretos de servicio si los placeholders siguen siendo
+# CHANGE_ME_*. Antes esto quedaba en manos del operador y daba errores
+# de password authentication failed for user "postgres" en el primer
+# docker compose up. Cualquier reinicio de Postgres con un secret
+# distinto requiere docker compose down -v (el data volume guarda el
+# password original), asi que esta generacion se hace una sola vez.
+$serviceSecrets = @{
+    "POSTGRES_PASSWORD" = $true
+    "MINIO_ROOT_PASSWORD" = $true
+    "S3_SECRET_KEY" = $true
+}
+$minioUser = Get-EnvValue -Path $envPath -Key "MINIO_ROOT_USER"
+if (Test-MissingOrPlaceholder $minioUser) {
+    Set-EnvValue -Path $envPath -Key "MINIO_ROOT_USER" -Value "minio"
+    $minioUser = "minio"
+    Write-Host "Se seteo MINIO_ROOT_USER=minio."
+}
+$s3AccessKey = Get-EnvValue -Path $envPath -Key "S3_ACCESS_KEY"
+if (Test-MissingOrPlaceholder $s3AccessKey) {
+    Set-EnvValue -Path $envPath -Key "S3_ACCESS_KEY" -Value $minioUser
+    $s3AccessKey = $minioUser
+    Write-Host "Se seteo S3_ACCESS_KEY=MINIO_ROOT_USER."
+}
+foreach ($key in @("POSTGRES_PASSWORD", "MINIO_ROOT_PASSWORD", "S3_SECRET_KEY")) {
+    $value = Get-EnvValue -Path $envPath -Key $key
+    if (Test-MissingOrPlaceholder $value) {
+        $secret = New-Secret
+        Set-EnvValue -Path $envPath -Key $key -Value $secret
+        Write-Host "Se genero un $key nuevo para .env."
+    }
+}
+
+# Si POSTGRES_PASSWORD recien cambio, actualizar DATABASE_URL para que
+# mantenga el mismo password.
+$pg = Get-EnvValue -Path $envPath -Key "POSTGRES_PASSWORD"
+$dbUrl = Get-EnvValue -Path $envPath -Key "DATABASE_URL"
+if ($pg -and $dbUrl -and $dbUrl -match "^postgresql://postgres:([^@]*)@") {
+    if ($Matches[1] -ne $pg) {
+        $newDbUrl = $dbUrl -replace [regex]::Escape($Matches[1]), $pg
+        Set-EnvValue -Path $envPath -Key "DATABASE_URL" -Value $newDbUrl
+        Write-Host "Se actualizo DATABASE_URL con el nuevo POSTGRES_PASSWORD."
+    }
 }
 
 $backendJwtSecret = Get-EnvValue -Path $backendEnvPath -Key "JWT_SECRET"
