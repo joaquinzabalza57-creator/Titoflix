@@ -26,10 +26,18 @@ from src.services.storage_service import StorageService
 
 def _resolve_days(args) -> int:
     if args.days_override is not None:
-        if args.days_override < 0:
-            parser.error("--days-override no puede ser negativo")
         return args.days_override
     return settings.MEDIA_ORIGINAL_RETENTION_DAYS
+
+
+def _validate_days_override(value: str) -> int:
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"debe ser un entero, recibio {value!r}")
+    if n < 0:
+        raise argparse.ArgumentTypeError("no puede ser negativo")
+    return n
 
 
 def main():
@@ -43,7 +51,7 @@ def main():
     )
     parser.add_argument(
         "--days-override",
-        type=int,
+        type=_validate_days_override,
         default=None,
         help="Sobreescribe MEDIA_ORIGINAL_RETENTION_DAYS (en dias).",
     )

@@ -4,7 +4,7 @@ from src.config import settings
 from src.db import get_db
 from src.db.models import Cuenta
 from src.middlewares import get_current_user_from_swagger
-from src.schemas.auth_schema import AdminLoginSchema, ForgotPasswordSchema, LoginSchema, RegisterSchema, ResetPasswordSchema, SessionSchema, TokenSchema, TokenValueSchema, AuthAccountSchema
+from src.schemas.auth_schema import ForgotPasswordSchema, LoginSchema, RegisterSchema, ResetPasswordSchema, SessionSchema, TokenSchema, TokenValueSchema, AuthAccountSchema
 from src.services import AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -21,9 +21,6 @@ def register(data: RegisterSchema, db: Session = Depends(get_db)):
 @router.post("/login", response_model=TokenSchema)
 def login(data: LoginSchema, response: Response, request: Request, db: Session = Depends(get_db)):
     account, access, refresh = AuthService(db).login(data.email, data.password, request.headers.get("user-agent", "Unknown device")); cookie(response, refresh); return payload(account, access)
-@router.post("/admin-login", response_model=TokenSchema)
-def admin_login(data: AdminLoginSchema, response: Response, request: Request, db: Session = Depends(get_db)):
-    account, access, refresh = AuthService(db).admin_login(data.password, request.headers.get("user-agent", "Unknown device"), data.username); cookie(response, refresh); return payload(account, access)
 @router.post("/refresh", response_model=TokenSchema)
 def refresh(response: Response, request: Request, db: Session = Depends(get_db)):
     account, access, replacement = AuthService(db).refresh(request.cookies.get(settings.REFRESH_COOKIE_NAME, "")); cookie(response, replacement); return payload(account, access)

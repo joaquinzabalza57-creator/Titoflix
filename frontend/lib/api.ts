@@ -515,7 +515,7 @@ export async function getReporteVisualizacion(anio: number, mes: number): Promis
 
 // ─── Fase B: Media jobs (pipeline asincrono de transcodificacion) ───────────
 
-export type MediaJobStatus = "QUEUED" | "PROCESSING" | "READY" | "FAILED";
+export type MediaJobStatus = "UPLOADING" | "QUEUED" | "PROCESSING" | "READY" | "FAILED";
 
 export interface MediaJob {
   id: string;

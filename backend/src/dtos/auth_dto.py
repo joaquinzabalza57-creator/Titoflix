@@ -6,11 +6,6 @@ class LoginDTO(BaseModel):
     password: str
 
 
-class AdminLoginDTO(BaseModel):
-    username: str | None = None
-    password: str
-
-
 class TokenDTO(BaseModel):
     access_token: str
     token_type: str = "bearer"

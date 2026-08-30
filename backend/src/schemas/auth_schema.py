@@ -7,11 +7,6 @@ class LoginSchema(BaseModel):
     password: str = Field(min_length=8, max_length=72)
 
 
-class AdminLoginSchema(BaseModel):
-    username: str | None = Field(default=None, min_length=1, max_length=72)
-    password: str = Field(min_length=8, max_length=72)
-
-
 class TokenSchema(BaseModel):
     access_token: str
     token_type: str = "bearer"

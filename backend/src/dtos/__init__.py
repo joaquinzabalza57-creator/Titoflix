@@ -1,4 +1,4 @@
-from .auth_dto import AdminLoginDTO, AuthAccountDTO, LoginDTO, PerfilAuthDTO, PerfilAuthResponseDTO, PinDTO, TokenDTO
+from .auth_dto import AuthAccountDTO, LoginDTO, PerfilAuthDTO, PerfilAuthResponseDTO, PinDTO, TokenDTO
 from .product_dto import (
     CalificacionResponseDTO,
     ContenidoResponseDTO,
@@ -38,7 +38,6 @@ from .user_dto import (
 
 __all__ = [
     "LoginDTO",
-    "AdminLoginDTO",
     "AuthAccountDTO",
     "PinDTO",
     "PerfilAuthDTO",

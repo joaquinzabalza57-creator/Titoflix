@@ -37,15 +37,6 @@ class AuthService:
         access, refresh = self._access(account), self._session(account, device)
         self.db.commit(); return account, access, refresh
 
-    def admin_login(self, password: str, device: str, email: str | None = None) -> tuple[Cuenta, str, str]:
-        query = self.db.query(Cuenta).filter(Cuenta.role == "admin")
-        if email: query = query.filter(Cuenta.email == email.lower().strip())
-        for account in query.all():
-            if account.email_verified and verify_password(password, account.password_hash):
-                access, refresh = self._access(account), self._session(account, device); self.db.commit()
-                return account, access, refresh
-        raise UnauthorizedError("Credenciales admin invalidas")
-
     def refresh(self, raw: str) -> tuple[Cuenta, str, str]:
         session = self.db.query(UserSession).filter(UserSession.refresh_token_hash == digest(raw)).first()
         if not session or session.revoked_at or session.expires_at <= now() or not session.cuenta.email_verified:

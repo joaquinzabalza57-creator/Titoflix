@@ -134,9 +134,11 @@ La cuenta creada con ese script queda con `role='admin'` y `plan='premium'`, y e
 Auth:
 
 ```http
+POST /api/v1/auth/register
 POST /api/v1/auth/login
-POST /api/v1/auth/admin-login
-GET /api/v1/auth/me
+POST /api/v1/auth/refresh
+POST /api/v1/auth/logout
+GET  /api/v1/auth/me
 ```
 
 Cuentas y perfiles:
