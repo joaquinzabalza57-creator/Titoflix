@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 import mimetypes
 import posixpath
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
@@ -285,7 +285,16 @@ async def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path
         )
 
     if settings.HLS_USE_X_ACCEL_REDIRECT:
-        internal_url = f"/_minio/{storage.bucket_name}/{object_key}"
+        # El gateway hace la subrequest a `/_minio/<bucket>/<key>` (location
+        # internal). X-Accel-Redirect NO preserva el query string de la
+        # peticion original, asi que la firma del presigned URL se
+        # perderia. Construimos la URL interna CON el query string del
+        # presigned para que la subrequest llegue firmada a MinIO.
+        presigned = storage.build_presigned_url(object_key, expires_in=600)
+        # presigned es absoluta (http://minio:9000/...). Tomamos solo la
+        # path + query (lo que viene despues del host:port).
+        parsed = urlsplit(presigned)
+        internal_url = f"/_minio{parsed.path}?{parsed.query}" if parsed.query else f"/_minio{parsed.path}"
         content_type, _ = mimetypes.guess_type(hls_path)
         if content_type is None:
             content_type = "video/mp4"
