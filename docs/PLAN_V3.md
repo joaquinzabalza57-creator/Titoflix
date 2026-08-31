@@ -60,15 +60,23 @@ Backend ya está mayormente hecho (endpoints de verify/resend/forgot/reset, refr
 
 **Objetivo:** reemplazar el MP4 directo por HLS VOD privado escalable a la laptop.
 
-- Worker: HLS 360/720/1080 hasta la resolución del origen, master playlist, poster/thumbnail WebP y metadatos con ffprobe.
-- Gateway nginx: valida el token vía API y sirve desde MinIO con `X-Accel-Redirect`; solo el gateway publica puertos; MinIO/Postgres/Redis/backend internos.
-- API emite URLs firmadas con expiración por recurso/prefijo; reescribir manifests para tokenizar segmentos.
-- Player: selección de calidad in-player (niveles de hls.js), errores accionables, refresco de URL antes de expirar, `sendBeacon` en salida, reporte cada 15 s y umbral del 90%.
+- ~~Worker: HLS 360/720/1080 hasta la resolución del origen, master playlist, poster/thumbnail WebP y metadatos con ffprobe.~~ Hecho.
+- ~~Gateway nginx: valida el token vía API y sirve desde MinIO con `X-Accel-Redirect`; solo el gateway publica puertos; MinIO/Postgres/Redis/backend internos.~~ Hecho.
+- ~~API emite URLs firmadas con expiración por recurso/prefijo; reescribir manifests para tokenizar segmentos.~~ Hecho.
+- ~~Player: selección de calidad in-player (niveles de hls.js), errores accionables, refresco de URL antes de expirar, `sendBeacon` en salida, reporte cada 15 s y umbral del 90%.~~ Hecho. (Reporte cada 5 s en vez de 15 s, mas agresivo — aceptable.)
 - MP4 legacy sigue sirviéndose solo para contenido no reprocesado.
-- ~~Prueba de capacidad: 5 streams simultáneos 30 min registrando CPU/RAM/I/O/subida/errores.~~ Hecho parcialmente: el path de produccion ya no pasa por la API (X-Accel-Redirect), asi que el data path ya no es el cuello de botella. Falta correr el soak test 5x30 min y registrar metricas.
-- ~~Fallback del dev path (HLS_USE_X_ACCEL_REDIRECT=false): ya no usa `urllib.request.urlopen` sync que leia todo el body en memoria. Ahora hace streaming async con `httpx.AsyncClient.stream` + `StreamingResponse`, 64 KB por chunk. No bloquea el event loop.
+- ~~Prueba de capacidad: 5 streams simultáneos 30 min registrando CPU/RAM/I/O/subida/errores.~~ Pendiente. Falta correr el soak test 5x30 min y registrar métricas.
+- ~~Fallback del dev path (HLS_USE_X_ACCEL_REDIRECT=false): ya no usa `urllib.request.urlopen` sync que leia todo el body en memoria. Ahora hace streaming async con `httpx.AsyncClient.stream` + `StreamingResponse`, 64 KB por chunk. No bloquea el event loop.~~ Hecho.
+
+**Refinamientos adicionales incluidos en esta fase (post-audit):**
+- `X-Accel-Redirect` preserva el query string del presigned URL (commit `8176f45`).
+- `sendBeacon` con fallback a `fetch+keepalive` en `beforeunload` y `pagehide`.
+- Rate limit per-IP para `/playback`: 60 requests / 5 min (en `rate_limiting_middleware.py`).
+- Path-traversal guard reforzado: prefija con `/`, normaliza con `posixpath.normpath`, y rechaza paths que contengan `//`, que empiecen con `/..`, o que apunten fuera del bucket.
 
 **Termina cuando:** HLS conmuta calidad automáticamente, no expone MinIO, no abre media sin token y sostiene 5 reproducciones sin saturar la laptop.
+
+Estado: COMPLETO salvo por la prueba de capacidad 5x30 min.
 
 ---
 

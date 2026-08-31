@@ -19,6 +19,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             "pin": {"max_requests": 5, "window": 300},  # 5 requests per 5 minutes
             "media": {"max_requests": 100, "window": 3600},  # 100 requests per hour
             "upload": {"max_requests": 10, "window": 3600},  # 10 uploads per hour
+            "playback": {"max_requests": 60, "window": 300},  # 60 tokens / 5 min por IP
         }
 
     async def dispatch(self, request: Request, call_next):
@@ -84,6 +85,23 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
                 await self.redis.expire(upload_key, 3600)  # 1 hour window
 
             if current_requests > 10:  # Max 10 uploads per hour
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Too Many Requests"}
+                )
+        elif endpoint.endswith("/playback"):
+            # Rate limit per-IP para emision de tokens HLS. Suficiente
+            # para 60 cambios de calidad / recargas por hora por
+            # dispositivo. Multiples dispositivos en la misma red
+            # comparten limite, pero un atacante desde una IP no
+            # puede saturar /playback.
+            playback_key = f"rate_limit:playback:{client_ip}"
+            current_requests = await self.redis.incr(playback_key)
+
+            if current_requests == 1:
+                await self.redis.expire(playback_key, 300)  # 5 min window
+
+            if current_requests > 60:  # Max 60 playback / 5 min
                 return JSONResponse(
                     status_code=429,
                     content={"detail": "Too Many Requests"}

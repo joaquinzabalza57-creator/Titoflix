@@ -5,7 +5,7 @@ import Hls from "hls.js";
 import { useSearchParams, useRouter } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { reportarVista } from "@/lib/api";
+import { reportarVista, beaconVista, getPlayback } from "@/lib/api";
 
 // Report progress every N seconds of playback time
 const REPORT_INTERVAL_SECONDS = 5;
@@ -33,6 +33,85 @@ const videoRef = useRef<HTMLVideoElement>(null);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
 
+  // Re-pide /playback al backend cuando el token HLS (TTL 12 h) o las
+  // URLs firmadas de los segmentos (TTL 10 min) expiran. hls.js
+  // re-fetch el master playlist cada targetDuration segundos (6 s), asi
+  // que en sesiones largas las URLs se renuevan solas. Solo si falla
+  // un segmento recurrimos al backend. Preserva currentTime y paused.
+  const refreshPlaybackUrl = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const restoreAt = video.currentTime;
+    const wasPaused = video.paused;
+    const resourceId = contenidoId
+      ? Number(contenidoId)
+      : episodioId
+        ? Number(episodioId)
+        : null;
+    const resourceType: "contenido" | "episodio" | null = contenidoId
+      ? "contenido"
+      : episodioId
+        ? "episodio"
+        : null;
+    if (!resourceId || !resourceType) return;
+    let seekApplied = false;
+    try {
+      const fresh = await getPlayback(resourceType, resourceId, profile!.id);
+      if (!hlsRef.current || !fresh.hls_url) return;
+      hlsRef.current.destroy();
+      const newHls = new Hls({ enableWorker: true });
+      hlsRef.current = newHls;
+      wireHls(newHls);
+      newHls.attachMedia(video);
+      newHls.loadSource(fresh.hls_url);
+      // Solo el primer FRAG_LOADED: restablece currentTime y reanuda.
+      // Despues dejamos que el usuario controle la barra.
+      newHls.on(Hls.Events.FRAG_LOADED, () => {
+        if (seekApplied) return;
+        seekApplied = true;
+        video.currentTime = restoreAt;
+        if (!wasPaused) video.play().catch(() => {});
+      });
+    } catch {
+      setPlaybackError("No se pudo refrescar la sesion de reproduccion. Reintentando...");
+      // El siguiente retry de hls.js re-intentara; si falla, el
+      // usuario puede tocar 'Reintentar' manualmente.
+    }
+  }, [contenidoId, episodioId, profile]);
+
+  // Suscribe los listeners estandar de hls.js a una instancia. Llamado
+  // para el primer hls y para cada uno que se cree en refreshPlaybackUrl.
+  const wireHls = useCallback((h: Hls) => {
+    h.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+      const list = data.levels
+        .map((level, index) => ({ index, height: level.height || 0 }))
+        .filter((item) => item.height > 0)
+        .sort((a, b) => b.height - a.height);
+      setLevels(list);
+    });
+    h.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+      const level = data.level;
+      if (level === -1) {
+        setCurrentQuality("Auto");
+      } else {
+        const height = h.levels[level]?.height;
+        setCurrentQuality(height ? `${height}p` : `Nivel ${level}`);
+      }
+    });
+    h.on(Hls.Events.ERROR, (_event, data) => {
+      if (!data.fatal) return;
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        setPlaybackError("Reconectando...");
+        void refreshPlaybackUrl();
+      } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        setPlaybackError("Error de reproduccion. Recuperando...");
+        h.recoverMediaError();
+      } else {
+        setPlaybackError("No se pudo cargar el video.");
+      }
+    });
+  }, [refreshPlaybackUrl]);
+
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !streamUrl || !streamUrl.includes(".m3u8")) return;
@@ -45,36 +124,7 @@ const videoRef = useRef<HTMLVideoElement>(null);
 
     const hls = new Hls({ enableWorker: true });
     hlsRef.current = hls;
-
-    hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
-      const list = data.levels
-        .map((level, index) => ({ index, height: level.height || 0 }))
-        .filter((item) => item.height > 0)
-        .sort((a, b) => b.height - a.height);
-      setLevels(list);
-    });
-
-    hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
-      const level = data.level;
-      if (level === -1) {
-        setCurrentQuality("Auto");
-      } else {
-        const height = hls.levels[level]?.height;
-        setCurrentQuality(height ? `${height}p` : `Nivel ${level}`);
-      }
-    });
-
-    hls.on(Hls.Events.ERROR, (_event, data) => {
-      if (!data.fatal) return;
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-        setPlaybackError("Problema de red al cargar el video.");
-      } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-        setPlaybackError("Error de reproduccion. Recuperando...");
-        hls.recoverMediaError();
-      } else {
-        setPlaybackError("No se pudo cargar el video.");
-      }
-    });
+    wireHls(hls);
 
     hls.loadSource(streamUrl);
     hls.attachMedia(video);
@@ -83,7 +133,7 @@ const videoRef = useRef<HTMLVideoElement>(null);
       hlsRef.current = null;
       hls.destroy();
     };
-  }, [streamUrl]);
+  }, [streamUrl, wireHls]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -174,15 +224,31 @@ const videoRef = useRef<HTMLVideoElement>(null);
   }, [reportProgress]);
 
   useEffect(() => {
-    const handleBeforeUnload = () => {
+    const handleUnload = () => {
       const video = videoRef.current;
       if (!video) return;
-      // Best-effort sync report on tab close (keepalive keeps headers).
-      reportProgress(video.currentTime, false, true);
+      // sendBeacon survives unload reliably (the only API the browser
+      // commits to delivering when the tab is closing). Falls back to
+      // fetch+keepalive if sendBeacon isn't available (older Safari).
+      const payload = {
+        contenido_id: contenidoId ? Number(contenidoId) : undefined,
+        episodio_id: episodioId ? Number(episodioId) : undefined,
+        segundos_vistos: Math.floor(video.currentTime),
+        terminado: false,
+      } as Parameters<typeof beaconVista>[1];
+      if (!beaconVista(profile!.id, payload)) {
+        reportProgress(video.currentTime, false, true);
+      }
     };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [reportProgress]);
+    // pagehide is the modern, bfcache-aware event. beforeunload stays
+    // for browsers that don't fire pagehide on tab close.
+    window.addEventListener("pagehide", handleUnload);
+    window.addEventListener("beforeunload", handleUnload);
+    return () => {
+      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", handleUnload);
+    };
+  }, [reportProgress, profile, contenidoId, episodioId]);
 
   const handleRetry = useCallback(() => {
     setPlaybackError(null);

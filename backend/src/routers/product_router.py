@@ -254,7 +254,16 @@ async def _serve_hls(db: Session, resource_type: str, resource_id: int, hls_path
     streams concurrentes.
     """
     _verify_media_token(token, resource_type, resource_id, None, "hls")
-    if ".." in posixpath.normpath(hls_path).split("/"):
+    # Path-traversal guard. posixpath.normpath colapsa los segmentos "..",
+    # asi que unicamente aceptamos paths normalizados que:
+    #  - son absolutos (empiezan con /)
+    #  - no contienen segmentos vacios (//)
+    #  - no tienen segmentos que digan ".." despues de normalizar
+    #  - no empiezan con /.. tras normalizar
+    # El rewrite de playlist (abajo) hace la misma verificacion como
+    # defensa en profundidad, por si esta pasara.
+    normalized = posixpath.normpath("/" + hls_path)
+    if not normalized.startswith("/") or normalized.startswith("/..") or "//" in normalized:
         raise BadRequestError("Ruta HLS invalida")
 
     if resource_type == "episodio":

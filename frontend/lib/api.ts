@@ -428,6 +428,33 @@ export async function reportarVista(
   );
 }
 
+/**
+ * sendBeacon fallback for the `beforeunload` / `pagehide` paths.
+ * Returns true if the browser accepted the request, false if it was
+ * rejected (quota exceeded or payload too large). Fire-and-forget; the
+ * caller doesn't need to await anything.
+ *
+ * Plain `fetch + keepalive` works on most browsers but Safari on iOS
+ * often drops in-flight requests when the tab is closed. sendBeacon
+ * is the only API the browser commits to delivering on unload.
+ */
+export function beaconVista(
+  perfilId: number,
+  payload: ReportVistaPayload
+): boolean {
+  if (typeof navigator === "undefined" || !navigator.sendBeacon) {
+    return false;
+  }
+  const url = getApiUrl(`/perfiles/${perfilId}/vistas`);
+  // sendBeacon takes a Blob (so the Content-Type stays application/json
+  // even without explicit headers) or a URLSearchParams. Blob is more
+  // permissive on size.
+  const blob = new Blob([JSON.stringify(payload)], {
+    type: "application/json",
+  });
+  return navigator.sendBeacon(url, blob);
+}
+
 // ─── HU9: Calificaciones ─────────────────────────────────────────────────────
 
 export interface Calificacion {
@@ -456,6 +483,26 @@ export async function deleteCalificacion(perfilId: number, contenidoId: number):
   await apiRequest(`/perfiles/${perfilId}/calificaciones/${contenidoId}`, {
     method: "DELETE",
   });
+}
+
+// ─── Reproduccion ────────────────────────────────────────────────────────────
+
+/**
+ * Re-fetches /playback for a contenido or episodio. Used by the player
+ * when the HLS token (TTL 12h) or the presigned segment URLs (TTL 10min)
+ * have expired and hls.js surfaces a fatal network error.
+ */
+export async function getPlayback(
+  type: "contenido" | "episodio",
+  id: number,
+  perfilId: number,
+  quality?: string
+): Promise<import("@/lib/types").PlaybackResponse> {
+  const qs = new URLSearchParams();
+  if (perfilId) qs.set("perfil_id", String(perfilId));
+  if (quality) qs.set("quality", quality);
+  const url = `/${type}s/${id}/playback${qs.toString() ? "?" + qs.toString() : ""}`;
+  return apiRequest<import("@/lib/types").PlaybackResponse>(url);
 }
 
 // ─── HU10: Recomendaciones ───────────────────────────────────────────────────
