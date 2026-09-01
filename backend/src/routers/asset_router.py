@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from src.config.env import settings
+from src.db.models.user_model import Cuenta
+from src.middlewares import get_current_user_from_swagger
 from src.services.storage_service import StorageService
 
 
@@ -9,7 +11,11 @@ router = APIRouter(prefix="/assets", tags=["assets"])
 
 
 @router.get("/{asset_path:path}")
-def stream_asset(asset_path: str, request: Request) -> StreamingResponse:
+def stream_asset(
+    asset_path: str,
+    request: Request,
+    _current_user: Cuenta = Depends(get_current_user_from_swagger),
+) -> StreamingResponse:
     object_key = f"{settings.S3_ASSETS_PREFIX.strip('/')}/{asset_path.strip('/')}"
     stream = StorageService().stream_file(
         object_key=object_key,

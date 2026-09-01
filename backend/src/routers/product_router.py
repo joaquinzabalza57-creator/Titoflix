@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.db import get_db
 from src.db.models import Cuenta, Descarga, Perfil
-from src.repositories import ContenidoRepository, EpisodioRepository
+from src.repositories import AuditLogRepository, ContenidoRepository, EpisodioRepository
 from src.config import settings
 from src.dtos import (
     CreateCalificacionDTO,
@@ -74,6 +74,7 @@ from src.utils import (
     create_access_token,
     decode_access_token,
 )
+from src.utils.pagination import PaginatedResponse
 
 
 router = APIRouter(tags=["products"])
@@ -441,10 +442,16 @@ def update_genero(
 @router.delete("/generos/{genero_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_genero(
     genero_id: int,
-    _admin: Cuenta = Depends(require_admin),
+    admin: Cuenta = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     GeneroService(db).delete(genero_id)
+    AuditLogRepository(db).record(
+        action="genero.delete",
+        target_type="genero",
+        target_id=str(genero_id),
+        cuenta_id=admin.id,
+    )
 
 
 @router.get("/media/jobs", response_model=list[MediaJobResponseDTO])
@@ -478,10 +485,17 @@ def get_media_job(
 @router.post("/media/jobs/{job_id}/retry", response_model=MediaJobResponseDTO)
 def retry_media_job(
     job_id: str,
-    _admin: Cuenta = Depends(require_admin),
+    admin: Cuenta = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    return MediaJobService(db).retry(job_id)
+    job = MediaJobService(db).retry(job_id)
+    AuditLogRepository(db).record(
+        action="media_job.retry",
+        target_type="media_job",
+        target_id=job_id,
+        cuenta_id=admin.id,
+    )
+    return job
 
 
 @router.post(
@@ -513,7 +527,7 @@ def create_contenido(
     return ContenidoService(db).create_with_video(dto, video, portada)
 
 
-@router.get("/contenidos", response_model=list[ContenidoResponseDTO])
+@router.get("/contenidos", response_model=PaginatedResponse[ContenidoResponseDTO])
 def search_contenidos(
     q: str | None = None,
     tipo: str | None = None,
@@ -525,10 +539,8 @@ def search_contenidos(
     page_size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
-    # Import pagination utility
     from src.utils.pagination import paginate_query
-    
-    # Get the base query
+
     query = ContenidoService(db).search_query(
         q=q,
         tipo=tipo,
@@ -537,30 +549,22 @@ def search_contenidos(
         perfil_id=perfil_id,
         ordenar=ordenar,
     )
-    
-    # Apply pagination
-    paginated_result = paginate_query(query, page, page_size)
-    
-    return paginated_result.items
+
+    return paginate_query(query, page, page_size)
 
 
-@router.get("/contenidos/top", response_model=list[ContenidoResponseDTO])
+@router.get("/contenidos/top", response_model=PaginatedResponse[ContenidoResponseDTO])
 def top_contenidos(
-    genero: str | None = None, 
+    genero: str | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db)
 ):
-    # Import pagination utility
     from src.utils.pagination import paginate_query
-    
-    # Get the base query
+
     query = ContenidoService(db).top_query(genero=genero)
-    
-    # Apply pagination
-    paginated_result = paginate_query(query, page, page_size)
-    
-    return paginated_result.items
+
+    return paginate_query(query, page, page_size)
 
 
 @router.get("/contenidos/{contenido_id}", response_model=ContenidoResponseDTO)
@@ -726,10 +730,16 @@ def update_contenido(
 @router.delete("/contenidos/{contenido_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_contenido(
     contenido_id: int,
-    _admin: Cuenta = Depends(require_admin),
+    admin: Cuenta = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     ContenidoService(db).delete(contenido_id)
+    AuditLogRepository(db).record(
+        action="contenido.delete",
+        target_type="contenido",
+        target_id=str(contenido_id),
+        cuenta_id=admin.id,
+    )
 
 
 @router.post(
@@ -760,10 +770,16 @@ def get_temporada(temporada_id: int, db: Session = Depends(get_db)):
 @router.delete("/temporadas/{temporada_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_temporada(
     temporada_id: int,
-    _admin: Cuenta = Depends(require_admin),
+    admin: Cuenta = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     TemporadaService(db).delete(temporada_id)
+    AuditLogRepository(db).record(
+        action="temporada.delete",
+        target_type="temporada",
+        target_id=str(temporada_id),
+        cuenta_id=admin.id,
+    )
 
 
 @router.put("/temporadas/{temporada_id}", response_model=TemporadaResponseDTO)
@@ -799,9 +815,17 @@ def create_episodio(
     return EpisodioService(db).create_with_video(dto, video)
 
 
-@router.get("/temporadas/{temporada_id}/episodios", response_model=list[EpisodioResponseDTO])
-def list_episodios(temporada_id: int, db: Session = Depends(get_db)):
-    return EpisodioService(db).list_by_temporada(temporada_id)
+@router.get("/temporadas/{temporada_id}/episodios", response_model=PaginatedResponse[EpisodioResponseDTO])
+def list_episodios(
+    temporada_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    from src.utils.pagination import paginate_query
+
+    query = EpisodioService(db).query_by_temporada(temporada_id)
+    return paginate_query(query, page, page_size)
 
 
 @router.get("/episodios/{episodio_id}", response_model=EpisodioResponseDTO)
@@ -934,10 +958,16 @@ def get_episodio_download_ticket(
 @router.delete("/episodios/{episodio_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_episodio(
     episodio_id: int,
-    _admin: Cuenta = Depends(require_admin),
+    admin: Cuenta = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     EpisodioService(db).delete(episodio_id)
+    AuditLogRepository(db).record(
+        action="episodio.delete",
+        target_type="episodio",
+        target_id=str(episodio_id),
+        cuenta_id=admin.id,
+    )
 
 
 @router.put("/episodios/{episodio_id}", response_model=EpisodioResponseDTO)

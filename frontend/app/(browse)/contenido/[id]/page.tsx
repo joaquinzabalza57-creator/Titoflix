@@ -10,7 +10,7 @@ import { useAuth } from "@/lib/auth-context";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ContentDetailSkeleton } from "@/components/ContentDetailSkeleton";
 import { StarRating } from "@/components/StarRating";
-import type { Contenido, Temporada, Episodio, PlaybackResponse, VideoVariant, Profile, Vista, Descarga } from "@/lib/types";
+import type { Contenido, Temporada, Episodio, PlaybackResponse, VideoVariant, Profile, Vista, Descarga, PaginatedResponse } from "@/lib/types";
 
 export default function ContentDetailPage() {
   const params = useParams();
@@ -110,8 +110,8 @@ export default function ContentDetailPage() {
   // Fetch episodios when temporada changes
   useEffect(() => {
     if (selectedTemporada) {
-      apiRequest<Episodio[]>(`/temporadas/${selectedTemporada.id}/episodios`)
-        .then((data) => setEpisodios(data))
+      apiRequest<PaginatedResponse<Episodio>>(`/temporadas/${selectedTemporada.id}/episodios`)
+        .then((data) => setEpisodios(data.items))
         .catch(() => setEpisodios([]));
     }
   }, [selectedTemporada]);

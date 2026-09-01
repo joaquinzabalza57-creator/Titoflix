@@ -41,7 +41,7 @@ class AuthAccountSchema(BaseModel):
     email: str
     plan: str
     role: str = "user"
-    email_verified: bool = True
+    email_verified: bool = False
 
 
 class PinSchema(BaseModel):

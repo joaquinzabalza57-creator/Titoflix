@@ -135,8 +135,11 @@ for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss
 echo --- PostgreSQL ---
 docker compose exec -T postgres pg_dump -U postgres titoflix > "backups\titoflix-pg-%stamp%.sql"
 echo PostgreSQL: backups\titoflix-pg-%stamp%.sql
-echo --- MinIO (bucket list) ---
-docker compose exec -T minio mc alias set local http://localhost:9000 %MINIO_ROOT_USER% %MINIO_ROOT_PASSWORD% 2>nul
+echo --- MinIO (mirror a disco local) ---
+powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\backup\run-backup.ps1" -BackupRoot "%CD%\backups"
+if errorlevel 1 (
+  echo MinIO backup fallo. Revise los logs en backups\.
+)
 echo Backup completo finalizado.
 goto pausemenu
 

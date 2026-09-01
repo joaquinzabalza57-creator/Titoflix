@@ -710,6 +710,11 @@ class EpisodioService:
             for e in self.episodio_repo.list_by_temporada(temporada_id)
         ]
 
+    def query_by_temporada(self, temporada_id: int):
+        if not self.temporada_repo.find_by_id(temporada_id):
+            raise NotFoundError("Temporada no encontrada")
+        return self.episodio_repo.query_by_temporada(temporada_id)
+
     def update(self, episodio_id: int, dto: UpdateEpisodioDTO) -> EpisodioResponseDTO:
         fields = dto.model_dump(exclude_unset=True, exclude_none=True)
         fields.pop("duracion_min", None)

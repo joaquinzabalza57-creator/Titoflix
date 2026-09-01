@@ -20,6 +20,7 @@ from src.schemas.user_schema import (
     UpdatePerfilSchema,
 )
 from src.services.user_service import CuentaService, PerfilService
+from src.repositories import AuditLogRepository
 from src.utils import ForbiddenError
 
 router = APIRouter(prefix="/cuentas", tags=["cuentas"])
@@ -139,6 +140,12 @@ def delete_profile(
     if current_user.id != perfil.cuenta_id and not is_admin_user(current_user):
         raise ForbiddenError("No autorizado para eliminar este perfil")
     PerfilService(db).delete(profile_id)
+    AuditLogRepository(db).record(
+        action="perfil.delete",
+        target_type="perfil",
+        target_id=str(profile_id),
+        cuenta_id=current_user.id,
+    )
 
 
 @router.get("/{user_id}", response_model=CuentaResponseDTO)
@@ -185,7 +192,15 @@ def update_user_admin_permission(
         raise ForbiddenError("No se puede quitar permisos al admin principal")
 
     dto = UpdateCuentaDTO(role=payload.role)
-    return CuentaService(db).update(user_id, dto)
+    updated = CuentaService(db).update(user_id, dto)
+    AuditLogRepository(db).record(
+        action="cuenta.role_change",
+        target_type="cuenta",
+        target_id=str(user_id),
+        cuenta_id=_root_admin.id,
+        metadata={"role": payload.role},
+    )
+    return updated
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -200,3 +215,9 @@ def delete_user(
     if user_id == ROOT_ADMIN_ID:
         raise ForbiddenError("No se puede eliminar el admin principal")
     CuentaService(db).delete(user_id)
+    AuditLogRepository(db).record(
+        action="cuenta.delete",
+        target_type="cuenta",
+        target_id=str(user_id),
+        cuenta_id=current_user.id,
+    )

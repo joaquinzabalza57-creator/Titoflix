@@ -12,6 +12,7 @@ from src.db.models.product_model import (                    # Modelos de produc
     contenido_generos,                                       # Tabla relacional contenido-género
     mi_lista,                                                # Tabla relacional perfil-contenido
 )
+from src.db.models.audit_model import AuditLog
 
 __all__ = [
     "Cuenta",                                                # Exporta modelo Cuenta
@@ -28,4 +29,5 @@ __all__ = [
     "Calificacion",                                          # Exporta modelo Calificación
     "contenido_generos",                                     # Exporta tabla relacional
     "mi_lista",                                              # Exporta tabla relacional
+    "AuditLog",
 ]

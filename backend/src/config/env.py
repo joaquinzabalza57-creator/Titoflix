@@ -40,8 +40,6 @@ class Settings(BaseSettings):
     HLS_USE_X_ACCEL_REDIRECT: bool = True        # Entrega segmentos HLS por el gateway con X-Accel-Redirect (Plan V3 Fase C)
     HLS_CACHE_MAX_AGE: int = 300                 # Cache-Control max-age para respuestas HLS (segundos)
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
-    ADMIN_EMAIL: str = ""
-    ADMIN_PASSWORD: str = ""
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
@@ -58,3 +56,9 @@ def validate_runtime_settings() -> None:
         raise RuntimeError("JWT_SECRET debe configurarse fuera de development")
     if settings.ENVIRONMENT != "development" and not settings.COOKIE_SECURE:
         raise RuntimeError("COOKIE_SECURE debe ser true fuera de development")
+    if settings.ENVIRONMENT != "development":
+        origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+        if not origins or any("localhost" in o or "127.0.0.1" in o for o in origins):
+            raise RuntimeError(
+                "CORS_ORIGINS no puede estar vacio ni contener localhost/127.0.0.1 fuera de development"
+            )

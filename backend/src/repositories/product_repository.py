@@ -655,6 +655,13 @@ class EpisodioRepository:
             .all()
         )
 
+    def query_by_temporada(self, temporada_id: int):
+        return (
+            self.db.query(Episodio)
+            .filter(Episodio.temporada_id == temporada_id)
+            .order_by(Episodio.numero)
+        )
+
     def update(self, episodio_id: int, **fields) -> Episodio | None:
         episodio = self.find_by_id(episodio_id)
         if not episodio:

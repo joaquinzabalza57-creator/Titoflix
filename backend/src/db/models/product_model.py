@@ -11,6 +11,7 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from uuid import uuid4
@@ -64,6 +65,7 @@ class Contenido(Base):
     video_size = Column(BigInteger, nullable=True)
     portada_url = Column(String, nullable=True)
     hls_storage_key = Column(String, nullable=True)
+    search_vector = Column(TSVECTOR, nullable=True)
 
     generos = relationship(
         "Genero",
@@ -140,6 +142,7 @@ class Episodio(Base):
         back_populates="episodio",
         cascade="all, delete-orphan",
     )
+    search_vector = Column(TSVECTOR, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("temporada_id", "numero", name="uq_episodio_numero_por_temporada"),

@@ -304,13 +304,6 @@ export async function register(email: string, password: string, plan: "basico" |
 }
 
 // Auth
-export type StoredAccount = {
-  id?: number;
-  email: string;
-  plan?: "basico" | "estandar" | "premium";
-  role: "user" | "admin";
-};
-
 export function isAuthenticated(): boolean {
   return !!accessToken;
 }
@@ -325,20 +318,6 @@ export function setToken(token: string | null): void {
 
 export function removeToken(): void {
   accessToken = null;
-}
-
-export function getStoredAccount(): StoredAccount | null {
-  if (typeof window === "undefined") return null;
-  const account = localStorage.getItem("titoflix_account");
-  return account ? JSON.parse(account) : null;
-}
-
-export function setStoredAccount(account: StoredAccount): void {
-  localStorage.setItem("titoflix_account", JSON.stringify(account));
-}
-
-export function removeStoredAccount(): void {
-  localStorage.removeItem("titoflix_account");
 }
 
 export async function restoreSession(): Promise<import("@/lib/types").AuthAccount | null> {
@@ -513,7 +492,8 @@ export async function getRecomendaciones(perfilId: number): Promise<import("@/li
 
 export async function getTopContenidos(genero?: string): Promise<import("@/lib/types").Contenido[]> {
   const path = genero ? `/contenidos/top?genero=${encodeURIComponent(genero)}` : "/contenidos/top";
-  return await apiRequest<import("@/lib/types").Contenido[]>(path);
+  const response = await apiRequest<import("@/lib/types").PaginatedResponse<import("@/lib/types").Contenido>>(path);
+  return response.items;
 }
 
 // ─── HU11: Control parental PIN ──────────────────────────────────────────────

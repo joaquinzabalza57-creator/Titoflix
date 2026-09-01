@@ -6,7 +6,7 @@ import { HeroSkeleton } from "@/components/HeroSkeleton";
 import { ContentRow } from "@/components/ContentRow";
 import { ContinuarViendoRow } from "@/components/ContinuarViendoRow";
 import { apiRequest, getSelectedProfile, getRecomendaciones, getTopContenidos } from "@/lib/api";
-import type { Contenido, ContinuarViendoItem } from "@/lib/types";
+import type { Contenido, ContinuarViendoItem, PaginatedResponse } from "@/lib/types";
 
 const mockContenidos: Contenido[] = [
   {
@@ -40,7 +40,8 @@ export default function InicioPage() {
   const fetchContent = useCallback(async () => {
     setLoading(true);
     try {
-      const contenidos = await apiRequest<Contenido[]>("/contenidos").catch(() => []);
+      const contenidosResp = await apiRequest<PaginatedResponse<Contenido>>("/contenidos").catch(() => null);
+      const contenidos = contenidosResp?.items ?? [];
       setAllContent(contenidos.length > 0 ? contenidos : mockContenidos);
 
       // HU10: Get top 10 most watched content

@@ -1,17 +1,23 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { BarChart3, Film, Loader2, LogOut, Play, Plus, RefreshCw, ShieldCheck, Trash2, Tv, Upload } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import { apiRequest, getAssetUrl, getBackendUrl, logout, MAX_UPLOAD_SIZE, getReporteVisualizacion, getMediaJob, listMediaJobs, retryMediaJob, type ReporteVisualizacion, type MediaJob } from "@/lib/api";
-import type { AuthAccount, Contenido, Episodio, Genero, PlaybackResponse, Temporada, VideoVariant } from "@/lib/types";
+import type { AuthAccount, Contenido, Episodio, Genero, PlaybackResponse, Temporada, VideoVariant, PaginatedResponse } from "@/lib/types";
 import { AdminCrearTab } from "@/components/AdminCrearTab";
-import { AdminModificarTab } from "@/components/AdminModificarTab";
 import { AdminEliminarTab } from "@/components/AdminEliminarTab";
 import { AdminReportesTab } from "@/components/AdminReportesTab";
 import { AdminPermisosTab } from "@/components/AdminPermisosTab";
 import { AdminCatalogBrowser } from "@/components/Admin/AdminCatalogBrowser";
 import { AdminPanel, dedupeById, qualityRank } from "@/components/Admin/shared";
+import { AdminMediaJobsPanel } from "@/components/Admin/AdminMediaJobsPanel";
+
+const AdminModificarTab = dynamic(
+  () => import("@/components/AdminModificarTab").then((m) => m.AdminModificarTab),
+  { ssr: false },
+);
 
 interface AdminDashboardProps {
   account: AuthAccount;
@@ -99,16 +105,16 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
     setLoading(true);
     try {
       const [contentData, generoData] = await Promise.all([
-        apiRequest<Contenido[]>("/contenidos").catch((error) => {
+        apiRequest<PaginatedResponse<Contenido>>("/contenidos").catch((error) => {
           setMessage({
             type: "error",
             text: error instanceof Error ? error.message : "No se pudieron cargar los contenidos",
           });
-          return [];
+          return { items: [] };
         }),
         apiRequest<Genero[]>("/generos"),
       ]);
-      setContenidos(dedupeById(contentData));
+      setContenidos(dedupeById(contentData.items));
       setGeneros(generoData);
       if (isRootAdmin) {
         const accountData = await apiRequest<AuthAccount[]>("/cuentas");
@@ -159,8 +165,8 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
       return;
     }
 
-    apiRequest<Episodio[]>(`/temporadas/${selectedTemporadaId}/episodios`)
-      .then(setEpisodios)
+    apiRequest<PaginatedResponse<Episodio>>(`/temporadas/${selectedTemporadaId}/episodios`)
+      .then((data) => setEpisodios(data.items))
       .catch(() => setEpisodios([]));
   }, [selectedTemporadaId]);
 
@@ -212,8 +218,8 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
       return;
     }
 
-    apiRequest<Episodio[]>(`/temporadas/${episodeBrowserTemporadaId}/episodios`)
-      .then(setEpisodeBrowserEpisodios)
+    apiRequest<PaginatedResponse<Episodio>>(`/temporadas/${episodeBrowserTemporadaId}/episodios`)
+      .then((data) => setEpisodeBrowserEpisodios(data.items))
       .catch(() => setEpisodeBrowserEpisodios([]));
   }, [episodeBrowserTemporadaId]);
 
@@ -474,7 +480,7 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
             setEpisodioFormMessage({ type: "ok", text: "Video procesado correctamente." });
             showOk("Video procesado correctamente.");
             if (temporadaId === selectedTemporadaId) {
-              apiRequest<Episodio[]>(`/temporadas/${temporadaId}/episodios`).then(setEpisodios).catch(() => setEpisodios([]));
+              apiRequest<PaginatedResponse<Episodio>>(`/temporadas/${temporadaId}/episodios`).then((data) => setEpisodios(data.items)).catch(() => setEpisodios([]));
             }
             loadMediaJobs();
           },
@@ -487,12 +493,12 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
         showOk("Episodio creado");
       }
       if (temporadaId === selectedTemporadaId) {
-        const data = await apiRequest<Episodio[]>(`/temporadas/${temporadaId}/episodios`);
-        setEpisodios(data);
+        const data = await apiRequest<PaginatedResponse<Episodio>>(`/temporadas/${temporadaId}/episodios`);
+        setEpisodios(data.items);
       }
       if (temporadaId === episodeBrowserTemporadaId) {
-        const data = await apiRequest<Episodio[]>(`/temporadas/${temporadaId}/episodios`);
-        setEpisodeBrowserEpisodios(data);
+        const data = await apiRequest<PaginatedResponse<Episodio>>(`/temporadas/${temporadaId}/episodios`);
+        setEpisodeBrowserEpisodios(data.items);
       }
     } catch (error) {
       setEpisodioFormMessage({ type: "error", text: error instanceof Error ? error.message : "No se pudo crear el episodio" });
@@ -673,7 +679,7 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
           () => {
             showOk("Video procesado correctamente.");
             if (selectedTemporadaId) {
-              apiRequest<Episodio[]>(`/temporadas/${selectedTemporadaId}/episodios`).then(setEpisodios).catch(() => setEpisodios([]));
+              apiRequest<PaginatedResponse<Episodio>>(`/temporadas/${selectedTemporadaId}/episodios`).then((data) => setEpisodios(data.items)).catch(() => setEpisodios([]));
             }
             loadMediaJobs();
           },
@@ -683,8 +689,8 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
         showOk("Episodio actualizado");
       }
       if (selectedTemporadaId) {
-        const data = await apiRequest<Episodio[]>(`/temporadas/${selectedTemporadaId}/episodios`);
-        setEpisodios(data);
+        const data = await apiRequest<PaginatedResponse<Episodio>>(`/temporadas/${selectedTemporadaId}/episodios`);
+        setEpisodios(data.items);
       }
     } catch (error) {
       setMessage({ type: "error", text: error instanceof Error ? error.message : "No se pudo modificar el episodio" });
@@ -853,75 +859,12 @@ export function AdminDashboard({ account, onLogout }: AdminDashboardProps) {
           />
         )}
 
-        <section className="mt-4 rounded-lg border border-border bg-card p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground">Procesamiento de media</h2>
-            <button type="button" onClick={loadMediaJobs} className="admin-button w-fit px-3 py-1.5 text-xs">
-              <RefreshCw size={14} />
-              Refrescar
-            </button>
-          </div>
-          {mediaJobs.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No hay trabajos de transcodificacion.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border text-xs uppercase text-muted-foreground">
-                    <th className="px-2 py-1">Tipo</th>
-                    <th className="px-2 py-1">Recurso</th>
-                    <th className="px-2 py-1">Estado</th>
-                    <th className="px-2 py-1">Progreso</th>
-                    <th className="px-2 py-1">Intentos</th>
-                    <th className="px-2 py-1">Error</th>
-                    <th className="px-2 py-1">Accion</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {mediaJobs.map((job) => (
-                    <tr key={job.id} className="border-b border-border/50">
-                      <td className="px-2 py-1 capitalize">{job.media_type}</td>
-                      <td className="px-2 py-1">{job.target_id}</td>
-                      <td className="px-2 py-1">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                            job.status === "READY"
-                              ? "bg-green-950/60 text-green-300"
-                              : job.status === "FAILED"
-                                ? "bg-primary/10 text-primary"
-                                : job.status === "PROCESSING"
-                                  ? "bg-blue-950/60 text-blue-300"
-                                  : "bg-secondary text-muted-foreground"
-                          }`}
-                        >
-                          {job.status}
-                        </span>
-                      </td>
-                      <td className="px-2 py-1">{job.progress}%</td>
-                      <td className="px-2 py-1">{job.attempts}</td>
-                      <td className="max-w-xs truncate px-2 py-1 text-xs text-muted-foreground" title={job.error || undefined}>
-                        {job.error || "-"}
-                      </td>
-                      <td className="px-2 py-1">
-                        {job.status === "FAILED" && (
-                          <button
-                            type="button"
-                            onClick={() => handleRetryJob(job.id)}
-                            disabled={retryingJobId === job.id}
-                            className="admin-button w-fit px-3 py-1 text-xs"
-                          >
-                            {retryingJobId === job.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-                            Reintentar
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        <AdminMediaJobsPanel
+          jobs={mediaJobs}
+          retryingJobId={retryingJobId}
+          onRefresh={loadMediaJobs}
+          onRetry={handleRetryJob}
+        />
 
         {activeTab === "modificar" && (
           <AdminModificarTab
