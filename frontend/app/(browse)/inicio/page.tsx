@@ -1,12 +1,16 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { Hero } from "@/components/Hero";
 import { HeroSkeleton } from "@/components/HeroSkeleton";
 import { ContentRow } from "@/components/ContentRow";
 import { ContinuarViendoRow } from "@/components/ContinuarViendoRow";
+import { ContentCard, ContentCardSkeleton } from "@/components/ContentCard";
 import { apiRequest, getSelectedProfile, getRecomendaciones, getTopContenidos } from "@/lib/api";
 import type { Contenido, ContinuarViendoItem, PaginatedResponse } from "@/lib/types";
+
+const PAGE_SIZE = 24;
 
 const mockContenidos: Contenido[] = [
   {
@@ -30,35 +34,38 @@ const mockContenidos: Contenido[] = [
 ];
 
 export default function InicioPage() {
-  const [allContent, setAllContent] = useState<Contenido[]>([]);
+  const [catalogo, setCatalogo] = useState<Contenido[]>([]);
+  const [catalogoPage, setCatalogoPage] = useState(1);
+  const [catalogoTotalPages, setCatalogoTotalPages] = useState(1);
+  const [loadingMoreCatalogo, setLoadingMoreCatalogo] = useState(false);
   const [topContent, setTopContent] = useState<Contenido[]>([]);
   const [recomendaciones, setRecomendaciones] = useState<Contenido[]>([]);
   const [miLista, setMiLista] = useState<Contenido[]>([]);
   const [continuarViendo, setContinuarViendo] = useState<ContinuarViendoItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchContent = useCallback(async () => {
+  const fetchFirstPage = useCallback(async () => {
     setLoading(true);
     try {
-      const contenidosResp = await apiRequest<PaginatedResponse<Contenido>>("/contenidos").catch(() => null);
-      const contenidos = contenidosResp?.items ?? [];
-      setAllContent(contenidos.length > 0 ? contenidos : mockContenidos);
+      const contenidosResp = await apiRequest<PaginatedResponse<Contenido>>(
+        `/contenidos?page=1&page_size=${PAGE_SIZE}`
+      ).catch(() => null);
+      const items = contenidosResp?.items ?? [];
+      setCatalogo(items.length > 0 ? items : mockContenidos);
+      setCatalogoPage(1);
+      setCatalogoTotalPages(contenidosResp?.total_pages ?? 1);
 
-      // HU10: Get top 10 most watched content
       const top = await getTopContenidos().catch(() => []);
       setTopContent(top);
 
       const profile = getSelectedProfile();
       if (profile && profile.id > 0) {
-        // HU10: Get personalized recommendations based on watched genres
         const recs = await getRecomendaciones(profile.id).catch(() => []);
         setRecomendaciones(recs);
 
-        // HU8: mi lista
         const lista = await apiRequest<Contenido[]>(`/perfiles/${profile.id}/mi-lista`).catch(() => []);
         setMiLista(lista);
 
-        // HU7: continuar viendo — returns up to 10 unfinished items, ordered by last watched
         const continuar = await apiRequest<ContinuarViendoItem[]>(
           `/perfiles/${profile.id}/continuar`
         ).catch(() => []);
@@ -66,30 +73,45 @@ export default function InicioPage() {
       }
     } catch (error) {
       console.error("Error fetching content:", error);
-      setAllContent(mockContenidos);
+      setCatalogo(mockContenidos);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchContent();
-  }, [fetchContent]);
+    fetchFirstPage();
+  }, [fetchFirstPage]);
 
-  const peliculas = allContent.filter((c) => c.tipo === "pelicula");
-  const series = allContent.filter((c) => c.tipo === "serie");
+  const handleLoadMoreCatalogo = async () => {
+    const nextPage = catalogoPage + 1;
+    setLoadingMoreCatalogo(true);
+    try {
+      const response = await apiRequest<PaginatedResponse<Contenido>>(
+        `/contenidos?page=${nextPage}&page_size=${PAGE_SIZE}`
+      );
+      setCatalogoTotalPages(response.total_pages);
+      setCatalogoPage(nextPage);
+      setCatalogo((current) => {
+        const seen = new Set(current.map((c) => c.id));
+        return [...current, ...response.items.filter((c) => !seen.has(c.id))];
+      });
+    } catch (error) {
+      console.error("Error cargando mas contenido:", error);
+    } finally {
+      setLoadingMoreCatalogo(false);
+    }
+  };
 
   return (
     <>
       {loading ? <HeroSkeleton /> : <Hero />}
 
       <div className="-mt-20 relative z-10">
-        {/* HU7: Continuar viendo — only shown when there are unfinished items */}
         {continuarViendo.length > 0 && (
           <ContinuarViendoRow items={continuarViendo} />
         )}
 
-        {/* HU10: Top 10 most watched */}
         {topContent.length > 0 && (
           <ContentRow
             title="Top 10 en TITOFLIX"
@@ -100,7 +122,6 @@ export default function InicioPage() {
           />
         )}
 
-        {/* HU10: Personalized recommendations */}
         {recomendaciones.length > 0 && (
           <ContentRow
             title="Recomendado para ti"
@@ -111,31 +132,53 @@ export default function InicioPage() {
           />
         )}
 
-        <ContentRow
-          title="Contenido principal"
-          contents={allContent}
-          loading={loading}
-          linkPrefix="/contenido"
-          emptyMessage="No hay peliculas o series disponibles en este momento. Intentar mas tarde."
-        />
+        {loading ? (
+          <section className="py-6 px-4 md:px-8 lg:px-16">
+            <h2 className="text-xl md:text-2xl font-semibold text-foreground mb-4">
+              Contenido principal
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+              {Array.from({ length: PAGE_SIZE }).map((_, i) => (
+                <ContentCardSkeleton key={i} />
+              ))}
+            </div>
+          </section>
+        ) : catalogo.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-12 px-4 md:px-8 lg:px-16 text-center">
+            No hay peliculas o series disponibles en este momento. Intentar mas tarde.
+          </p>
+        ) : (
+          <section className="py-6 px-4 md:px-8 lg:px-16">
+            <div className="flex items-baseline justify-between mb-4">
+              <h2 className="text-xl md:text-2xl font-semibold text-foreground">
+                Contenido principal
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                {catalogo.length} titulo{catalogo.length !== 1 ? "s" : ""}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+              {catalogo.map((contenido) => (
+                <Link key={contenido.id} href={`/contenido/${contenido.id}`} className="block">
+                  <ContentCard content={contenido} />
+                </Link>
+              ))}
+            </div>
+            {catalogoPage < catalogoTotalPages && (
+              <div className="mt-6 flex justify-center">
+                <button
+                  type="button"
+                  onClick={handleLoadMoreCatalogo}
+                  disabled={loadingMoreCatalogo}
+                  className="rounded-md bg-secondary px-6 py-2 text-sm font-semibold text-secondary-foreground transition-colors hover:bg-secondary/80 disabled:opacity-50"
+                >
+                  {loadingMoreCatalogo ? "Cargando..." : "Cargar mas"}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
 
-        <ContentRow
-          title="Peliculas"
-          contents={peliculas}
-          loading={loading}
-          linkPrefix="/contenido"
-          emptyMessage="No hay peliculas disponibles en este momento. Intentar mas tarde."
-        />
-
-        <ContentRow
-          title="Series"
-          contents={series}
-          loading={loading}
-          linkPrefix="/contenido"
-          emptyMessage="No hay series disponibles en este momento. Intentar mas tarde."
-        />
-
-        {/* HU8: Mi lista row on home */}
         {miLista.length > 0 && (
           <ContentRow
             title="Mi lista"

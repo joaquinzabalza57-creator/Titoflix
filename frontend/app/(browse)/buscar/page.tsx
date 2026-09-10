@@ -7,7 +7,7 @@ import { Search, SlidersHorizontal, X, Film, Tv } from "lucide-react";
 import Link from "next/link";
 import { apiRequest, buildContentSearchUrl, getSelectedProfile } from "@/lib/api";
 import { getAssetUrl } from "@/lib/api";
-import type { Contenido, Genero } from "@/lib/types";
+import type { Contenido, Genero, PaginatedResponse } from "@/lib/types";
 import { ContentCardSkeleton } from "@/components/ContentCard";
 
 const ORDER_OPTIONS = [
@@ -58,8 +58,8 @@ export default function BuscarPage() {
           ordenar: (o as "anio_desc" | "anio_asc" | "titulo_asc") || undefined,
           perfil_id: profile?.id,
         });
-        const data = await apiRequest<Contenido[]>(url);
-        setResults(data);
+        const data = await apiRequest<PaginatedResponse<Contenido>>(url);
+        setResults(data.items);
       } catch {
         setResults([]);
       } finally {
